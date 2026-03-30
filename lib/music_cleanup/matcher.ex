@@ -175,13 +175,20 @@ defmodule MusicCleanup.Matcher do
     secondary = Map.get(release, :secondary_types) || []
 
     case {primary, secondary} do
-      {"Album", []} -> 1
-      {"Single", _} -> 2
-      {"EP", _} -> 2
+      {"Album", []} ->
+        1
+
+      {"Single", _} ->
+        2
+
+      {"EP", _} ->
+        2
+
       {"Album", types} ->
         if "Compilation" in types, do: 4, else: 3
 
-      _ -> 3
+      _ ->
+        3
     end
   end
 

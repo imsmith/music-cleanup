@@ -65,7 +65,9 @@ defmodule MusicCleanup.DiscographerTest do
     artists = Discographer.extract_artists(db)
     Discographer.populate_artists_table(db, artists)
 
-    {:ok, artist_rows} = Db.query(db, "SELECT normalized_name FROM artists ORDER BY normalized_name")
+    {:ok, artist_rows} =
+      Db.query(db, "SELECT normalized_name FROM artists ORDER BY normalized_name")
+
     assert artist_rows == [["pink floyd"], ["radiohead"]]
 
     {:ok, alias_rows} =

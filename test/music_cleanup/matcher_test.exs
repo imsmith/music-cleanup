@@ -27,7 +27,11 @@ defmodule MusicCleanup.MatcherTest do
 
   test "rank_releases: Album above Compilation" do
     releases = [
-      %{primary_type: "Album", secondary_types: ["Compilation"], first_release_date: "2001-01-01"},
+      %{
+        primary_type: "Album",
+        secondary_types: ["Compilation"],
+        first_release_date: "2001-01-01"
+      },
       %{primary_type: "Album", secondary_types: [], first_release_date: "1979-11-30"}
     ]
 
@@ -38,7 +42,11 @@ defmodule MusicCleanup.MatcherTest do
 
   test "rank_releases: Single above Compilation" do
     releases = [
-      %{primary_type: "Album", secondary_types: ["Compilation"], first_release_date: "2001-01-01"},
+      %{
+        primary_type: "Album",
+        secondary_types: ["Compilation"],
+        first_release_date: "2001-01-01"
+      },
       %{primary_type: "Single", secondary_types: [], first_release_date: "1980-01-01"}
     ]
 
@@ -131,7 +139,10 @@ defmodule MusicCleanup.MatcherTest do
     assert count == 1
 
     {:ok, [[status, clean_title, clean_artist, mbid_rec, us_date]]} =
-      Db.query(db, "SELECT status, clean_title, clean_artist, mbid_recording, us_release_date FROM files WHERE id = 1")
+      Db.query(
+        db,
+        "SELECT status, clean_title, clean_artist, mbid_recording, us_release_date FROM files WHERE id = 1"
+      )
 
     assert status == "matched"
     assert clean_title == "Comfortably Numb"
@@ -149,7 +160,10 @@ defmodule MusicCleanup.MatcherTest do
     Matcher.identify(db)
 
     {:ok, memberships} =
-      Db.query(db, "SELECT album_name, is_original, album_type FROM album_memberships WHERE file_id = 1 ORDER BY is_original DESC")
+      Db.query(
+        db,
+        "SELECT album_name, is_original, album_type FROM album_memberships WHERE file_id = 1 ORDER BY is_original DESC"
+      )
 
     assert length(memberships) == 2
 
