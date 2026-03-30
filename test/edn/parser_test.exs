@@ -6,15 +6,15 @@ defmodule Edn.ParserTest do
   # --- Primitives ---
 
   test "parses nil" do
-    assert Parser.parse([:nil]) == {:ok, nil}
+    assert Parser.parse([nil]) == {:ok, nil}
   end
 
   test "parses true" do
-    assert Parser.parse([:true]) == {:ok, true}
+    assert Parser.parse([true]) == {:ok, true}
   end
 
   test "parses false" do
-    assert Parser.parse([:false]) == {:ok, false}
+    assert Parser.parse([false]) == {:ok, false}
   end
 
   test "parses string" do

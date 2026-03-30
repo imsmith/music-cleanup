@@ -20,9 +20,9 @@ defmodule Edn.Parser do
 
   defp parse_form([]), do: {:error, "unexpected end of input"}
 
-  defp parse_form([:nil | rest]), do: {:ok, nil, rest}
-  defp parse_form([:true | rest]), do: {:ok, true, rest}
-  defp parse_form([:false | rest]), do: {:ok, false, rest}
+  defp parse_form([nil | rest]), do: {:ok, nil, rest}
+  defp parse_form([true | rest]), do: {:ok, true, rest}
+  defp parse_form([false | rest]), do: {:ok, false, rest}
 
   defp parse_form([{:string, s} | rest]), do: {:ok, s, rest}
   defp parse_form([{:integer, n} | rest]), do: {:ok, n, rest}

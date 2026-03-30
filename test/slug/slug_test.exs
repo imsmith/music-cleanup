@@ -56,7 +56,8 @@ defmodule SlugTest do
     end
 
     test "handles parentheses" do
-      assert Slug.slugify("Comfortably Numb (Live at Pompeii)") == "comfortably-numb-live-at-pompeii"
+      assert Slug.slugify("Comfortably Numb (Live at Pompeii)") ==
+               "comfortably-numb-live-at-pompeii"
     end
 
     test "handles curly braces for editions" do

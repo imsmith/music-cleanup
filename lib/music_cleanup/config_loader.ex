@@ -50,8 +50,12 @@ defmodule MusicCleanup.ConfigLoader do
       end
 
     case missing_top ++ missing_paths do
-      [] -> :ok
-      missing -> {:error, "missing required config keys: #{Enum.map_join(missing, ", ", &Atom.to_string/1)}"}
+      [] ->
+        :ok
+
+      missing ->
+        {:error,
+         "missing required config keys: #{Enum.map_join(missing, ", ", &Atom.to_string/1)}"}
     end
   end
 

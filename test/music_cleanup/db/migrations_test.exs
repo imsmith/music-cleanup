@@ -29,10 +29,14 @@ defmodule MusicCleanup.Db.MigrationsTest do
   describe "files table" do
     test "insert and query a file row", %{db: db} do
       :ok =
-        Db.execute(db, """
-        INSERT INTO files (path, original_path, format, status)
-        VALUES (?, ?, ?, ?)
-        """, ["/music/song.flac", "/orig/song.flac", "flac", "unscanned"])
+        Db.execute(
+          db,
+          """
+          INSERT INTO files (path, original_path, format, status)
+          VALUES (?, ?, ?, ?)
+          """,
+          ["/music/song.flac", "/orig/song.flac", "flac", "unscanned"]
+        )
 
       {:ok, [[id, path, format, status]]} =
         Db.query(db, "SELECT id, path, format, status FROM files WHERE path = ?", [
@@ -47,9 +51,13 @@ defmodule MusicCleanup.Db.MigrationsTest do
 
     test "status defaults to unscanned", %{db: db} do
       :ok =
-        Db.execute(db, """
-        INSERT INTO files (path, original_path, format) VALUES (?, ?, ?)
-        """, ["/a.flac", "/a.flac", "flac"])
+        Db.execute(
+          db,
+          """
+          INSERT INTO files (path, original_path, format) VALUES (?, ?, ?)
+          """,
+          ["/a.flac", "/a.flac", "flac"]
+        )
 
       {:ok, [["unscanned"]]} =
         Db.query(db, "SELECT status FROM files WHERE path = ?", ["/a.flac"])
@@ -68,7 +76,9 @@ defmodule MusicCleanup.Db.MigrationsTest do
   describe "artist_aliases uniqueness" do
     test "raw_name must be unique", %{db: db} do
       :ok = Db.execute(db, "INSERT INTO artists (normalized_name) VALUES (?)", ["radiohead"])
-      {:ok, [[artist_id]]} = Db.query(db, "SELECT id FROM artists WHERE normalized_name = ?", ["radiohead"])
+
+      {:ok, [[artist_id]]} =
+        Db.query(db, "SELECT id FROM artists WHERE normalized_name = ?", ["radiohead"])
 
       :ok =
         Db.execute(db, "INSERT INTO artist_aliases (artist_id, raw_name) VALUES (?, ?)", [

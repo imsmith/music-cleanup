@@ -88,9 +88,9 @@ defmodule Edn.Lexer do
 
     token =
       case name do
-        "nil" -> :nil
-        "true" -> :true
-        "false" -> :false
+        "nil" -> nil
+        "true" -> true
+        "false" -> false
         other -> {:symbol, other}
       end
 

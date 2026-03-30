@@ -20,5 +20,6 @@ defmodule MusicCleanup.MusicBrainz do
 
   @doc "Return the configured implementation module."
   @spec impl() :: module()
-  def impl, do: Application.get_env(:music_cleanup, :musicbrainz_impl, MusicCleanup.MusicBrainz.Remote)
+  def impl,
+    do: Application.get_env(:music_cleanup, :musicbrainz_impl, MusicCleanup.MusicBrainz.Remote)
 end

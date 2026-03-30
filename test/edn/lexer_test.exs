@@ -6,15 +6,15 @@ defmodule Edn.LexerTest do
 
   describe "atoms" do
     test "nil" do
-      assert Lexer.tokenize("nil") == {:ok, [:nil]}
+      assert Lexer.tokenize("nil") == {:ok, [nil]}
     end
 
     test "true" do
-      assert Lexer.tokenize("true") == {:ok, [:true]}
+      assert Lexer.tokenize("true") == {:ok, [true]}
     end
 
     test "false" do
-      assert Lexer.tokenize("false") == {:ok, [:false]}
+      assert Lexer.tokenize("false") == {:ok, [false]}
     end
   end
 

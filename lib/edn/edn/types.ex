@@ -10,9 +10,9 @@ defmodule Edn.Types do
           | {:keyword, atom()}
           | {:symbol, String.t()}
           | {:char, String.t()}
-          | :true
-          | :false
-          | :nil
+          | true
+          | false
+          | nil
           | :open_map
           | :close_map
           | :open_vector
