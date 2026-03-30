@@ -8,7 +8,22 @@ defmodule MusicCleanup.Supervisor do
 
   @impl true
   def init(opts) do
-    children = [{MusicCleanup.ClientSupervisor, opts}]
+    children =
+      maybe_postgrex_pool() ++
+        [{MusicCleanup.ClientSupervisor, opts}]
+
     Supervisor.init(children, strategy: :one_for_one)
+  end
+
+  defp maybe_postgrex_pool do
+    case Application.get_env(:music_cleanup, :musicbrainz_impl) do
+      MusicCleanup.MusicBrainz.Local ->
+        pool_config = Application.get_env(:music_cleanup, MusicCleanup.MBPool, [])
+        pool_name = Application.get_env(:music_cleanup, :musicbrainz_pool, MusicCleanup.MBPool)
+        [{Postgrex, Keyword.put(pool_config, :name, pool_name)}]
+
+      _ ->
+        []
+    end
   end
 end
