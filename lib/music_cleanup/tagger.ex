@@ -37,7 +37,7 @@ defmodule MusicCleanup.Tagger do
       hex.(a3, 3),
       "-",
       hex.(variant_nibble, 1),
-      hex.(((a4 &&& 0x3) <<< 8) ||| a5, 3),
+      hex.((a4 &&& 0x3) <<< 8 ||| a5, 3),
       "-",
       hex.(a6, 12)
     ]
@@ -93,7 +93,14 @@ defmodule MusicCleanup.Tagger do
   end
 
   @doc "Insert a changelog entry with action='tag_write'."
-  @spec log_change(Exqlite.Sqlite3.db(), String.t(), integer(), String.t(), String.t() | nil, String.t()) :: :ok
+  @spec log_change(
+          Exqlite.Sqlite3.db(),
+          String.t(),
+          integer(),
+          String.t(),
+          String.t() | nil,
+          String.t()
+        ) :: :ok
   def log_change(db, batch_id, file_id, field, old_value, new_value) do
     Db.execute(
       db,

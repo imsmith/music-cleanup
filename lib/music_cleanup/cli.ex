@@ -3,7 +3,19 @@ defmodule MusicCleanup.CLI do
   CLI entry points for mix aliases: scan, stats, search, init.
   """
 
-  alias MusicCleanup.{ConfigLoader, Db, Deduplicator, Discographer, Fingerprinter, Matcher, Scanner, Tagger, Undoer, Progress}
+  alias MusicCleanup.{
+    ConfigLoader,
+    Db,
+    Deduplicator,
+    Discographer,
+    Fingerprinter,
+    Matcher,
+    Scanner,
+    Tagger,
+    Undoer,
+    Progress
+  }
+
   alias MusicCleanup.Db.{Migrations, Queries}
 
   @config_path "data/config.edn"

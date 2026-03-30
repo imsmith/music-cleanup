@@ -132,7 +132,8 @@ defmodule MusicCleanup.Deduplicator do
           )
 
         if existing == [] do
-          [album_year, edition, album_type, track_number, disc_number, mbid_release, source] = rest
+          [album_year, edition, album_type, track_number, disc_number, mbid_release, source] =
+            rest
 
           :ok =
             Db.execute(
@@ -142,7 +143,18 @@ defmodule MusicCleanup.Deduplicator do
                 (file_id, album_artist, album_name, album_year, edition, album_type, track_number, disc_number, mbid_release, source)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               """,
-              [primary_id, album_artist, album_name, album_year, edition, album_type, track_number, disc_number, mbid_release, source]
+              [
+                primary_id,
+                album_artist,
+                album_name,
+                album_year,
+                edition,
+                album_type,
+                track_number,
+                disc_number,
+                mbid_release,
+                source
+              ]
             )
         end
       end)

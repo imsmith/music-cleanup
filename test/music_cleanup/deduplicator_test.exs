@@ -183,7 +183,11 @@ defmodule MusicCleanup.DeduplicatorTest do
 
     # Primary should now have both memberships
     {:ok, rows} =
-      Db.query(db, "SELECT album_name FROM album_memberships WHERE file_id = ? ORDER BY album_name", [id2])
+      Db.query(
+        db,
+        "SELECT album_name FROM album_memberships WHERE file_id = ? ORDER BY album_name",
+        [id2]
+      )
 
     album_names = Enum.map(rows, fn [name] -> name end)
     assert "Album X" in album_names
@@ -227,7 +231,11 @@ defmodule MusicCleanup.DeduplicatorTest do
     assert {:ok, 1} = Deduplicator.dedup(db)
 
     {:ok, rows} =
-      Db.query(db, "SELECT COUNT(*) FROM album_memberships WHERE file_id = ? AND album_artist = ? AND album_name = ?", [id2, "Artist A", "Album X"])
+      Db.query(
+        db,
+        "SELECT COUNT(*) FROM album_memberships WHERE file_id = ? AND album_artist = ? AND album_name = ?",
+        [id2, "Artist A", "Album X"]
+      )
 
     assert rows == [[1]]
   end

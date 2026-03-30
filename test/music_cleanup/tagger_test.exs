@@ -18,7 +18,11 @@ defmodule MusicCleanup.TaggerTest do
     test "returns a valid UUID v4 format" do
       id = Tagger.generate_batch_id()
       assert String.length(id) == 36
-      assert Regex.match?(~r/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, id)
+
+      assert Regex.match?(
+               ~r/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+               id
+             )
     end
 
     test "returns unique values on each call" do
@@ -29,7 +33,12 @@ defmodule MusicCleanup.TaggerTest do
 
   describe "build_ffmpeg_args/3" do
     test "includes metadata flags and skips nil values" do
-      args = Tagger.build_ffmpeg_args("in.flac", "out.flac", %{"artist" => "Bob", "album" => nil, "title" => "Song"})
+      args =
+        Tagger.build_ffmpeg_args("in.flac", "out.flac", %{
+          "artist" => "Bob",
+          "album" => nil,
+          "title" => "Song"
+        })
 
       assert List.first(args) == "-y"
       assert "-i" in args
@@ -39,7 +48,9 @@ defmodule MusicCleanup.TaggerTest do
       assert List.last(args) == "out.flac"
 
       # Should have artist and title metadata, not album (nil)
-      meta_pairs = args |> Enum.chunk_every(2, 1, :discard) |> Enum.filter(fn [a, _] -> a == "-metadata" end)
+      meta_pairs =
+        args |> Enum.chunk_every(2, 1, :discard) |> Enum.filter(fn [a, _] -> a == "-metadata" end)
+
       meta_values = Enum.map(meta_pairs, fn [_, v] -> v end)
 
       assert "artist=Bob" in meta_values
@@ -53,11 +64,19 @@ defmodule MusicCleanup.TaggerTest do
       batch_id = Tagger.generate_batch_id()
 
       # Insert a dummy file row first
-      Db.execute(db, "INSERT INTO files (id, path, original_path, format, status) VALUES (1, '/tmp/x.flac', '/tmp/x.flac', 'flac', 'matched')")
+      Db.execute(
+        db,
+        "INSERT INTO files (id, path, original_path, format, status) VALUES (1, '/tmp/x.flac', '/tmp/x.flac', 'flac', 'matched')"
+      )
 
       :ok = Tagger.log_change(db, batch_id, 1, "artist", "Old Artist", "New Artist")
 
-      {:ok, rows} = Db.query(db, "SELECT batch_id, file_id, action, field, old_value, new_value FROM changelog")
+      {:ok, rows} =
+        Db.query(
+          db,
+          "SELECT batch_id, file_id, action, field, old_value, new_value FROM changelog"
+        )
+
       assert length(rows) == 1
       [row] = rows
       assert row == [batch_id, 1, "tag_write", "artist", "Old Artist", "New Artist"]
@@ -73,7 +92,11 @@ defmodule MusicCleanup.TaggerTest do
       File.cp!(src, dest)
 
       # Insert file row
-      Db.execute(db, "INSERT INTO files (id, path, original_path, format, status) VALUES (1, ?1, ?1, 'flac', 'matched')", [dest])
+      Db.execute(
+        db,
+        "INSERT INTO files (id, path, original_path, format, status) VALUES (1, ?1, ?1, 'flac', 'matched')",
+        [dest]
+      )
 
       batch_id = Tagger.generate_batch_id()
       metadata = %{clean_artist: "New Artist", clean_title: "New Title", clean_album: "New Album"}
@@ -89,7 +112,9 @@ defmodule MusicCleanup.TaggerTest do
       assert tags[:album] == "New Album"
 
       # Verify changelog entries were created
-      {:ok, changelog_rows} = Db.query(db, "SELECT field, new_value FROM changelog ORDER BY field")
+      {:ok, changelog_rows} =
+        Db.query(db, "SELECT field, new_value FROM changelog ORDER BY field")
+
       fields = Enum.map(changelog_rows, &List.first/1)
       assert "clean_artist" in fields
       assert "clean_title" in fields
@@ -106,7 +131,8 @@ defmodule MusicCleanup.TaggerTest do
       File.cp!(src, dest)
 
       # Insert a matched file with clean metadata, no duplicate group
-      Db.execute(db,
+      Db.execute(
+        db,
         """
         INSERT INTO files (id, path, original_path, format, status, clean_artist, clean_title, clean_album)
         VALUES (1, ?1, ?1, 'flac', 'matched', 'Tagged Artist', 'Tagged Title', 'Tagged Album')
