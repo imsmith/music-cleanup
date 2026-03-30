@@ -3,7 +3,7 @@ defmodule MusicCleanup.CLI do
   CLI entry points for mix aliases: scan, stats, search, init.
   """
 
-  alias MusicCleanup.{ConfigLoader, Db, Scanner, Progress}
+  alias MusicCleanup.{ConfigLoader, Db, Discographer, Fingerprinter, Matcher, Scanner, Progress}
   alias MusicCleanup.Db.{Migrations, Queries}
 
   @config_path "data/config.edn"
@@ -139,6 +139,57 @@ defmodule MusicCleanup.CLI do
     File.mkdir_p!("data")
     File.write!(@config_path, edn)
     IO.puts("\nWrote #{@config_path}")
+  end
+
+  @doc "Manage artist discography: resolve or fetch."
+  def discography do
+    {:ok, _config} = load_config()
+    {:ok, db} = open_db(@db_path)
+    argv = System.argv()
+
+    cond do
+      "--resolve" in argv ->
+        artists = Discographer.extract_artists(db)
+        Discographer.populate_artists_table(db, artists)
+        Discographer.resolve_artists(db)
+        IO.puts("Artist resolution complete.")
+
+      "--fetch" in argv ->
+        Discographer.fetch_discographies(db)
+        Discographer.link_files_to_artists(db)
+        IO.puts("Discography fetch complete.")
+
+      true ->
+        IO.puts("Usage: mix music.discography [--resolve | --fetch]")
+    end
+
+    Db.close(db)
+  end
+
+  @doc "Fingerprint scanned audio files."
+  def fingerprint do
+    {:ok, _config} = load_config()
+    {:ok, db} = open_db(@db_path)
+    flags = parse_flags(System.argv())
+
+    opts = if flags[:retry_errors], do: [retry_errors: true], else: []
+    {:ok, count} = Fingerprinter.fingerprint(db, opts)
+
+    IO.puts("\nFingerprinted #{Progress.format_number(count)} files.")
+    Db.close(db)
+  end
+
+  @doc "Identify fingerprinted files via AcoustID + MusicBrainz."
+  def identify do
+    {:ok, _config} = load_config()
+    {:ok, db} = open_db(@db_path)
+    flags = parse_flags(System.argv())
+
+    opts = if flags[:retry_errors], do: [retry_errors: true], else: []
+    {:ok, count} = Matcher.identify(db, opts)
+
+    IO.puts("\nIdentified #{Progress.format_number(count)} files.")
+    Db.close(db)
   end
 
   # --- Helpers ---
