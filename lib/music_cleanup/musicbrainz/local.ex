@@ -142,11 +142,15 @@ defmodule MusicCleanup.MusicBrainz.Local do
       {:ok, %{rows: rows}} ->
         results =
           Enum.map(rows, fn [
-                               rel_gid, rel_title,
-                               rg_gid, rg_title,
-                               primary_type, secondary_types,
-                               first_release_date, us_release_date
-                             ] ->
+                              rel_gid,
+                              rel_title,
+                              rg_gid,
+                              rg_title,
+                              primary_type,
+                              secondary_types,
+                              first_release_date,
+                              us_release_date
+                            ] ->
             %{
               mbid_release: rel_gid,
               release_title: rel_title,

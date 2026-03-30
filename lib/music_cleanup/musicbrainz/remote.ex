@@ -21,7 +21,9 @@ defmodule MusicCleanup.MusicBrainz.Remote do
 
   @impl true
   def artist_discography(mbid_artist) do
-    case get("/release-group", query: [artist: mbid_artist, type: "album", fmt: "json", limit: 100]) do
+    case get("/release-group",
+           query: [artist: mbid_artist, type: "album", fmt: "json", limit: 100]
+         ) do
       {:ok, json} -> {:ok, parse_discography(json)}
       {:error, _} = err -> err
     end

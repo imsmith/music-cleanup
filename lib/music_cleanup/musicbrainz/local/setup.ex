@@ -29,8 +29,11 @@ defmodule MusicCleanup.MusicBrainz.Local.Setup do
       Logger.info("MusicBrainz Local Setup: creating #{label}")
 
       case Postgrex.query(pool, sql, []) do
-        {:ok, _} -> {:cont, :ok}
-        {:error, %Postgrex.Error{} = err} -> {:halt, {:error, {:postgrex, label, Exception.message(err)}}}
+        {:ok, _} ->
+          {:cont, :ok}
+
+        {:error, %Postgrex.Error{} = err} ->
+          {:halt, {:error, {:postgrex, label, Exception.message(err)}}}
       end
     end)
   end
