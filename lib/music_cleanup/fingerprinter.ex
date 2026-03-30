@@ -53,11 +53,14 @@ defmodule MusicCleanup.Fingerprinter do
   @spec fpcalc(Path.t()) :: {:ok, String.t(), integer()} | {:error, String.t()}
   def fpcalc(path) do
     case System.cmd("fpcalc", ["-raw", path], stderr_to_stdout: true) do
-      {output, 0} ->
-        parse_fpcalc_output(output)
-
       {output, _exit_code} ->
-        {:error, "fpcalc failed: #{String.trim(output)}"}
+        # fpcalc may exit non-zero but still produce valid output
+        # (e.g., "Error decoding audio frame" warning on short files).
+        # Try to parse; only fail if no FINGERPRINT line found.
+        case parse_fpcalc_output(output) do
+          {:ok, _, _} = ok -> ok
+          {:error, _} -> {:error, "fpcalc failed: #{String.trim(output)}"}
+        end
     end
   rescue
     e in ErlangError ->
