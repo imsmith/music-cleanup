@@ -177,7 +177,10 @@ defmodule MusicCleanup.CLI do
 
   @doc false
   def format_bytes(nil), do: "—"
-  def format_bytes(bytes) when bytes >= 1_000_000_000, do: "#{Float.round(bytes / 1_000_000_000, 1)} GB"
+
+  def format_bytes(bytes) when bytes >= 1_000_000_000,
+    do: "#{Float.round(bytes / 1_000_000_000, 1)} GB"
+
   def format_bytes(bytes) when bytes >= 1_000_000, do: "#{Float.round(bytes / 1_000_000, 1)} MB"
   def format_bytes(bytes) when bytes >= 1_000, do: "#{Float.round(bytes / 1_000, 1)} KB"
   def format_bytes(bytes), do: "#{bytes} B"

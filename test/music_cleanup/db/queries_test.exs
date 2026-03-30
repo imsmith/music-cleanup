@@ -21,29 +21,113 @@ defmodule MusicCleanup.Db.QueriesTest do
 
     seed_data = [
       # 1. flac, scanned, full tags
-      ["/m/1.flac", "/m/1.flac", "flac", "scanned",
-       "Artist A", "Album Artist A", "Album 1", "Song 1",
-       1, 2020, "Rock", 300_000, 44100, 2, 30_000_000],
+      [
+        "/m/1.flac",
+        "/m/1.flac",
+        "flac",
+        "scanned",
+        "Artist A",
+        "Album Artist A",
+        "Album 1",
+        "Song 1",
+        1,
+        2020,
+        "Rock",
+        300_000,
+        44100,
+        2,
+        30_000_000
+      ],
       # 2. flac, scanned, full tags
-      ["/m/2.flac", "/m/2.flac", "flac", "scanned",
-       "Artist A", "Album Artist A", "Album 1", "Song 2",
-       2, 2020, "Rock", 240_000, 44100, 2, 25_000_000],
+      [
+        "/m/2.flac",
+        "/m/2.flac",
+        "flac",
+        "scanned",
+        "Artist A",
+        "Album Artist A",
+        "Album 1",
+        "Song 2",
+        2,
+        2020,
+        "Rock",
+        240_000,
+        44100,
+        2,
+        25_000_000
+      ],
       # 3. flac, scanned, no album_artist, no genre
-      ["/m/3.flac", "/m/3.flac", "flac", "scanned",
-       "Artist B", nil, "Album 2", "Song 3",
-       1, 1997, nil, 180_000, 48000, 2, 20_000_000],
+      [
+        "/m/3.flac",
+        "/m/3.flac",
+        "flac",
+        "scanned",
+        "Artist B",
+        nil,
+        "Album 2",
+        "Song 3",
+        1,
+        1997,
+        nil,
+        180_000,
+        48000,
+        2,
+        20_000_000
+      ],
       # 4. mp3, scanned, untagged
-      ["/m/4.mp3", "/m/4.mp3", "mp3", "scanned",
-       nil, nil, nil, nil,
-       nil, nil, nil, 200_000, 44100, 2, 5_000_000],
+      [
+        "/m/4.mp3",
+        "/m/4.mp3",
+        "mp3",
+        "scanned",
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        200_000,
+        44100,
+        2,
+        5_000_000
+      ],
       # 5. mp3, scanned, full tags
-      ["/m/5.mp3", "/m/5.mp3", "mp3", "scanned",
-       "Artist C", "Artist C", "Album 3", "Song 5",
-       1, 2015, "Pop", 210_000, 44100, 2, 6_000_000],
+      [
+        "/m/5.mp3",
+        "/m/5.mp3",
+        "mp3",
+        "scanned",
+        "Artist C",
+        "Artist C",
+        "Album 3",
+        "Song 5",
+        1,
+        2015,
+        "Pop",
+        210_000,
+        44100,
+        2,
+        6_000_000
+      ],
       # 6. mp3, error, all nil technical
-      ["/m/6.mp3", "/m/6.mp3", "mp3", "error",
-       nil, nil, nil, nil,
-       nil, nil, nil, nil, nil, nil, nil]
+      [
+        "/m/6.mp3",
+        "/m/6.mp3",
+        "mp3",
+        "error",
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil
+      ]
     ]
 
     for params <- seed_data do

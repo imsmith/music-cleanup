@@ -141,7 +141,15 @@ defmodule MusicCleanup.Db.Queries do
     with {:ok, rows} <- Db.query(db, sql, [pattern]) do
       results =
         Enum.map(rows, fn [id, path, format, artist, album, title, year] ->
-          %{id: id, path: path, format: format, artist: artist, album: album, title: title, year: year}
+          %{
+            id: id,
+            path: path,
+            format: format,
+            artist: artist,
+            album: album,
+            title: title,
+            year: year
+          }
         end)
 
       {:ok, results}
