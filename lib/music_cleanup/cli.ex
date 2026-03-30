@@ -3,7 +3,7 @@ defmodule MusicCleanup.CLI do
   CLI entry points for mix aliases: scan, stats, search, init.
   """
 
-  alias MusicCleanup.{ConfigLoader, Db, Discographer, Fingerprinter, Matcher, Scanner, Progress}
+  alias MusicCleanup.{ConfigLoader, Db, Deduplicator, Discographer, Fingerprinter, Matcher, Scanner, Tagger, Undoer, Progress}
   alias MusicCleanup.Db.{Migrations, Queries}
 
   @config_path "data/config.edn"
@@ -192,6 +192,80 @@ defmodule MusicCleanup.CLI do
     Db.close(db)
   end
 
+  @doc "Run deduplication on matched files."
+  def dedup do
+    {:ok, _config} = load_config()
+    {:ok, db} = open_db(@db_path)
+    {:ok, count} = Deduplicator.dedup(db)
+
+    IO.puts("Deduplicated #{Progress.format_number(count)} groups.")
+    Db.close(db)
+  end
+
+  @doc "Tag matched files with clean metadata."
+  def tag do
+    {:ok, _config} = load_config()
+    {:ok, db} = open_db(@db_path)
+    flags = parse_flags(System.argv())
+
+    opts = if flags[:retry_errors], do: [retry_errors: true], else: []
+    {:ok, count} = Tagger.tag(db, opts)
+
+    IO.puts("Tagged #{Progress.format_number(count)} files.")
+    Db.close(db)
+  end
+
+  @doc "Undo tag operations by batch."
+  def undo do
+    {:ok, _config} = load_config()
+    {:ok, db} = open_db(@db_path)
+    flags = parse_flags(System.argv())
+
+    cond do
+      flags[:last] ->
+        case Undoer.undo_last(db) do
+          {:ok, 0} -> IO.puts("No batches to undo.")
+          {:ok, count} -> IO.puts("Undid #{count} changes from last batch.")
+        end
+
+      flags[:all] ->
+        batches = Undoer.list_batches(db)
+
+        if batches == [] do
+          IO.puts("No batches to undo.")
+        else
+          total =
+            Enum.reduce(batches, 0, fn batch, acc ->
+              {:ok, count} = Undoer.undo_batch(db, batch.batch_id)
+              acc + count
+            end)
+
+          IO.puts("Undid #{total} changes across #{length(batches)} batches.")
+        end
+
+      true ->
+        batches = Undoer.list_batches(db)
+
+        if batches == [] do
+          IO.puts("No batches found.")
+        else
+          IO.puts("Recent batches:\n")
+
+          Enum.each(batches, fn batch ->
+            IO.puts(
+              "  #{batch.batch_id}  #{batch.change_count} changes  #{batch.first_at}  [#{batch.actions}]"
+            )
+          end)
+
+          IO.puts("\nUsage:")
+          IO.puts("  mix music.undo --last    Undo the most recent batch")
+          IO.puts("  mix music.undo --all     Undo all batches")
+        end
+    end
+
+    Db.close(db)
+  end
+
   # --- Helpers ---
 
   defp load_config do
@@ -222,7 +296,9 @@ defmodule MusicCleanup.CLI do
 
   defp parse_flags(argv) do
     %{
-      retry_errors: "--retry-errors" in argv
+      retry_errors: "--retry-errors" in argv,
+      last: "--last" in argv,
+      all: "--all" in argv
     }
   end
 

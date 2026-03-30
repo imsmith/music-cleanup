@@ -42,7 +42,10 @@ defmodule MusicCleanup.MixProject do
       "music.init": "run --no-halt -e 'MusicCleanup.CLI.init()'",
       "music.discography": "run --no-halt -e 'MusicCleanup.CLI.discography()'",
       "music.fingerprint": "run --no-halt -e 'MusicCleanup.CLI.fingerprint()'",
-      "music.identify": "run --no-halt -e 'MusicCleanup.CLI.identify()'"
+      "music.identify": "run --no-halt -e 'MusicCleanup.CLI.identify()'",
+      "music.dedup": "run --no-halt -e 'MusicCleanup.CLI.dedup()'",
+      "music.tag": "run --no-halt -e 'MusicCleanup.CLI.tag()'",
+      "music.undo": "run --no-halt -e 'MusicCleanup.CLI.undo()'"
     ]
   end
 end
