@@ -1,0 +1,17 @@
+# Elixir
+/_build/
+/cover/
+/deps/
+/doc/
+/.fetch
+erl_crash.dump
+*.ez
+*.beam
+
+# Data (user-specific, not committed)
+/data/secrets.bin
+/data/music_cleanup.key
+/data/music_index.db
+
+# OS
+.DS_Store
