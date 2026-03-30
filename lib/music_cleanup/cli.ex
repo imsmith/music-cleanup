@@ -1,0 +1,223 @@
+defmodule MusicCleanup.CLI do
+  @moduledoc """
+  CLI entry points for mix aliases: scan, stats, search, init.
+  """
+
+  alias MusicCleanup.{ConfigLoader, Db, Scanner, Progress}
+  alias MusicCleanup.Db.{Migrations, Queries}
+
+  @config_path "data/config.edn"
+  @db_path "data/music_index.db"
+
+  # --- Public entry points ---
+
+  @doc "Scan source directory for new audio files."
+  def scan do
+    {:ok, config} = load_config()
+    {:ok, db} = open_db(@db_path)
+    flags = parse_flags(System.argv())
+
+    opts = if flags[:retry_errors], do: [retry_errors: true], else: []
+    {:ok, count} = Scanner.scan(db, config.paths.source_root, opts)
+
+    IO.puts("\nScanned #{Progress.format_number(count)} new files.")
+    Db.close(db)
+  end
+
+  @doc "Print collection statistics."
+  def stats do
+    {:ok, db} = open_db(@db_path)
+
+    {:ok, formats} = Queries.count_by_format(db)
+    {:ok, statuses} = Queries.count_by_status(db)
+    {:ok, distinct} = Queries.distinct_counts(db)
+    {:ok, tags} = Queries.tag_completeness(db)
+    {:ok, sizes} = Queries.size_stats(db)
+    {:ok, durations} = Queries.duration_stats(db)
+
+    total = formats |> Map.values() |> Enum.sum()
+
+    IO.puts("=== Collection Assessment ===\n")
+
+    IO.puts("Files:  #{pad_number(total)}")
+
+    formats
+    |> Enum.sort_by(fn {_fmt, cnt} -> -cnt end)
+    |> Enum.each(fn {fmt, cnt} ->
+      pct = if total > 0, do: cnt / total * 100, else: 0.0
+      IO.puts("  #{fmt}: #{pad_number(cnt)} (#{:erlang.float_to_binary(pct, decimals: 1)}%)")
+    end)
+
+    IO.puts("")
+    IO.puts("Artists: #{pad_number(distinct.artists)} (distinct raw_album_artist values)")
+    IO.puts("Albums:  #{pad_number(distinct.albums)} (distinct raw_album values)")
+
+    IO.puts("\nPipeline status:")
+
+    ["unscanned", "scanned", "error", "fingerprinted", "matched", "tagged", "organized"]
+    |> Enum.each(fn status ->
+      cnt = Map.get(statuses, status, 0)
+      IO.puts("  #{String.pad_trailing(status <> ":", 16)}#{pad_number(cnt)}")
+    end)
+
+    IO.puts("\nFile size:")
+    IO.puts("  total:  #{pad_number_right(format_bytes(sizes.total))}")
+    IO.puts("  max:    #{pad_number_right(format_bytes(sizes.max))}")
+    IO.puts("  min:    #{pad_number_right(format_bytes(sizes.min))}")
+    IO.puts("  avg:    #{pad_number_right(format_bytes(sizes.avg))}")
+    IO.puts("  median: #{pad_number_right(format_bytes(sizes.median))}")
+
+    IO.puts("\nSong length:")
+    IO.puts("  max:    #{pad_number_right(format_ms(durations.max))}")
+    IO.puts("  min:    #{pad_number_right(format_ms(durations.min))}")
+    IO.puts("  avg:    #{pad_number_right(format_ms(durations.avg))}")
+    IO.puts("  median: #{pad_number_right(format_ms(durations.median))}")
+
+    IO.puts("\nTag completeness:")
+    print_tag_stat("has artist", tags.has_artist, tags.total)
+    print_tag_stat("has album_artist", tags.has_album_artist, tags.total)
+    print_tag_stat("has album", tags.has_album, tags.total)
+    print_tag_stat("has title", tags.has_title, tags.total)
+    print_tag_stat("has track_num", tags.has_track_num, tags.total)
+    print_tag_stat("has year", tags.has_year, tags.total)
+
+    Db.close(db)
+  end
+
+  @doc "Search the database by query string from argv."
+  def search do
+    argv = System.argv()
+
+    query =
+      argv
+      |> Enum.reject(&String.starts_with?(&1, "--"))
+      |> Enum.join(" ")
+
+    if query == "" do
+      IO.puts("Usage: mix music.search <query>")
+      System.halt(1)
+    end
+
+    {:ok, db} = open_db(@db_path)
+    {:ok, results} = Queries.search(db, query)
+
+    if results == [] do
+      IO.puts("No results for \"#{query}\".")
+    else
+      IO.puts("#{length(results)} result(s) for \"#{query}\":\n")
+
+      Enum.each(results, fn r ->
+        artist = r.artist || "Unknown Artist"
+        album = r.album || "Unknown Album"
+        title = r.title || "Unknown Title"
+        IO.puts("  #{artist} / #{album} / #{title} (#{r.format})")
+      end)
+    end
+
+    Db.close(db)
+  end
+
+  @doc "Interactive setup: create data/config.edn."
+  def init do
+    IO.puts("Music Cleanup — Initial Setup\n")
+
+    source_root = prompt("Source root (unsorted music directory)")
+    library_root = prompt("Library root (organized music directory)")
+    music_url = prompt("Music URL (e.g. https://music.example.com)")
+
+    edn = """
+    {:paths
+     {:library-root "#{library_root}"
+      :source-root "#{source_root}"}
+     :music-url "#{music_url}"
+     :behavior
+     {:on-organize :move
+      :format-preference [:flac :ogg :mp3]
+      :mp3-min-bitrate 192}}
+    """
+
+    File.mkdir_p!("data")
+    File.write!(@config_path, edn)
+    IO.puts("\nWrote #{@config_path}")
+  end
+
+  # --- Helpers ---
+
+  defp load_config do
+    case ConfigLoader.load(@config_path) do
+      {:ok, _} = ok ->
+        ok
+
+      {:error, reason} ->
+        IO.puts(:stderr, "Config error: #{reason}")
+        IO.puts(:stderr, "Run `mix music.init` to create a config file.")
+        System.halt(1)
+    end
+  end
+
+  defp open_db(path) do
+    File.mkdir_p!(Path.dirname(path))
+
+    case Db.open(path) do
+      {:ok, db} ->
+        :ok = Migrations.run(db)
+        {:ok, db}
+
+      {:error, reason} ->
+        IO.puts(:stderr, "Database error: #{inspect(reason)}")
+        System.halt(1)
+    end
+  end
+
+  defp parse_flags(argv) do
+    %{
+      retry_errors: "--retry-errors" in argv
+    }
+  end
+
+  @doc false
+  def format_bytes(nil), do: "—"
+  def format_bytes(bytes) when bytes >= 1_000_000_000, do: "#{Float.round(bytes / 1_000_000_000, 1)} GB"
+  def format_bytes(bytes) when bytes >= 1_000_000, do: "#{Float.round(bytes / 1_000_000, 1)} MB"
+  def format_bytes(bytes) when bytes >= 1_000, do: "#{Float.round(bytes / 1_000, 1)} KB"
+  def format_bytes(bytes), do: "#{bytes} B"
+
+  @doc false
+  def format_ms(nil), do: "—"
+
+  def format_ms(ms) when is_number(ms) do
+    total_seconds = div(trunc(ms), 1000)
+    hours = div(total_seconds, 3600)
+    minutes = div(rem(total_seconds, 3600), 60)
+    seconds = rem(total_seconds, 60)
+
+    if hours > 0 do
+      "#{hours}:#{pad2(minutes)}:#{pad2(seconds)}"
+    else
+      "#{minutes}:#{pad2(seconds)}"
+    end
+  end
+
+  defp pad2(n), do: n |> Integer.to_string() |> String.pad_leading(2, "0")
+
+  defp print_tag_stat(label, count, total) do
+    pct = if total > 0, do: count / total * 100, else: 0.0
+
+    IO.puts(
+      "  #{String.pad_trailing(label <> ":", 22)}#{pad_number(count)} (#{:erlang.float_to_binary(pct, decimals: 1)}%)"
+    )
+  end
+
+  defp pad_number(n) when is_number(n) do
+    String.pad_leading(Progress.format_number(n), 10)
+  end
+
+  defp pad_number_right(s) when is_binary(s) do
+    String.pad_leading(s, 10)
+  end
+
+  defp prompt(label) do
+    IO.write("#{label}: ")
+    IO.read(:stdio, :line) |> String.trim()
+  end
+end
