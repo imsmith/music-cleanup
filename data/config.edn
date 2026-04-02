@@ -1,0 +1,12 @@
+{:paths
+ {:library-root "/tmp/music_cleanup_demo/library"
+  :source-root "/tmp/music_cleanup_demo"}
+ :music-url "https://music.example.com"
+ :databases {:mode :remote}
+ :naming
+ {:song-format :title
+  :album-format "{album} ({year})"}
+ :behavior
+ {:on-organize :move
+  :format-preference [:flac :ogg :mp3]
+  :mp3-min-bitrate 192}}
