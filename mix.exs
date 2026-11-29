@@ -27,6 +27,7 @@ defmodule MusicCleanup.MixProject do
   defp deps do
     [
       {:comn, github: "imsmith/comn"},
+      {:ex_edn, github: "imsmith/ex_edn"},
       {:postgrex, "~> 0.19"},
       {:req, "~> 0.5"},
       {:jason, "~> 1.4"},

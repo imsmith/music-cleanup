@@ -9,9 +9,24 @@ defmodule MusicCleanup.ConfigLoader do
 
   @spec load(Path.t()) :: {:ok, map()} | {:error, String.t()}
   def load(path) do
-    with {:ok, raw} <- Edn.decode_file(path),
+    with {:ok, contents} <- read_file(path),
+         {:ok, raw} <- decode(contents),
          :ok <- validate_required(raw) do
       {:ok, normalize(raw)}
+    end
+  end
+
+  defp read_file(path) do
+    case File.read(path) do
+      {:ok, contents} -> {:ok, contents}
+      {:error, reason} -> {:error, "failed to read #{path}: #{reason}"}
+    end
+  end
+
+  defp decode(contents) do
+    case EDN.decode(contents, vectors: :list) do
+      {:ok, raw} -> {:ok, raw}
+      {:error, err} -> {:error, Exception.message(err)}
     end
   end
 
