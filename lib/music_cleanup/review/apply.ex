@@ -6,7 +6,7 @@ defmodule MusicCleanup.Review.Apply do
   identity into `Store.label/1` ops, so the whole decision is one undoable batch.
   `from_candidate/3` resolves a recording MBID into an identity via MusicBrainz.
   """
-  alias MusicCleanup.{Matcher, MusicBrainz}
+  alias MusicCleanup.{Matcher, MusicBrainz, Wikidata}
 
   @type identity :: %{
           title: String.t() | nil,
@@ -17,6 +17,7 @@ defmodule MusicCleanup.Review.Apply do
           disc_num: integer() | nil,
           year: integer() | nil,
           date: String.t() | nil,
+          us_release_date: String.t() | nil,
           mbid_recording: String.t() | nil,
           mbid_release: String.t() | nil,
           mbid_release_group: String.t() | nil,
@@ -52,7 +53,7 @@ defmodule MusicCleanup.Review.Apply do
          confidence: 1.0,
          needs_review: 0,
          review_notes: identity.notes,
-         us_release_date: nil,
+         us_release_date: Map.get(identity, :us_release_date),
          matched_at: now
        }}
 
@@ -132,16 +133,32 @@ defmodule MusicCleanup.Review.Apply do
          disc_num: file.raw.disc_num,
          year: Matcher.extract_year(original.first_release_date),
          date: original.first_release_date,
+         us_release_date: nil,
          mbid_recording: cand.mbid_recording,
          mbid_release: original.mbid_release,
          mbid_release_group: original.mbid_release_group,
          notes: Keyword.get(opts, :notes, "review:candidate"),
          source: Keyword.get(opts, :source, :candidate),
          candidate_id: cand.id
-       }}
+       }
+       |> resolve_us_date()}
     else
       [] -> {:error, :no_releases}
       {:error, _} = err -> err
     end
   end
+
+  @doc """
+  Set `identity.us_release_date` from Wikidata when it has a release group;
+  any error (or no release group) leaves it nil.
+  """
+  @spec resolve_us_date(identity()) :: identity()
+  def resolve_us_date(%{mbid_release_group: rg} = identity) when rg != nil do
+    case Wikidata.impl().us_release_date(rg) do
+      {:ok, date} -> Map.put(identity, :us_release_date, date)
+      _ -> identity
+    end
+  end
+
+  def resolve_us_date(identity), do: identity
 end

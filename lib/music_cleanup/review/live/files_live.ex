@@ -4,14 +4,11 @@ defmodule MusicCleanup.Review.FilesLive do
   search recordings (`/`), manual entry (`m`), unidentifiable (`u`), skip (`s`),
   next (`n`), undo (`z`), home (`Esc`). Space / `,` / `.` drive the audio player.
 
-  After an identity write with a release group, the US release date is fetched
-  from Wikidata in the background and written as its own batch; `z` undoes that
-  follow-up together with the decision it belongs to.
+  Every decision is one `Store.label/1` batch, so one `z` reverts it.
   """
   use Phoenix.LiveView
 
   alias MusicCleanup.Review.{Apply, Queries, Search, Store}
-  alias MusicCleanup.Wikidata
 
   @impl true
   def mount(_params, _session, socket) do
@@ -19,7 +16,7 @@ defmodule MusicCleanup.Review.FilesLive do
 
     {:ok,
      socket
-     |> assign(file: nil, last_id: nil, counts: {0, 0}, date_task: nil, date_batch: nil)
+     |> assign(file: nil, last_id: nil, counts: {0, 0})
      |> load_file(nil)}
   end
 
@@ -34,20 +31,6 @@ defmodule MusicCleanup.Review.FilesLive do
   end
 
   def handle_info({:search_result, _, _, _}, socket), do: {:noreply, socket}
-
-  # ponytail: a date that lands after the next decision is dropped, so `z` never
-  # unwinds the wrong file; `music_cleanup identify --refresh` skips review files.
-  def handle_info({ref, result}, %{assigns: %{date_task: {ref, id}, last_id: id}} = socket) do
-    Process.demonitor(ref, [:flush])
-    socket = assign(socket, date_task: nil)
-
-    with {:ok, date} when is_binary(date) <- result,
-         {:ok, batch} <- Store.label([{:update, "files", id, %{us_release_date: date}}]) do
-      {:noreply, socket |> assign(date_batch: batch) |> reload_in_place(id)}
-    else
-      _ -> {:noreply, socket}
-    end
-  end
 
   # Task.Supervisor.async_nolink also sends {ref, result} and :DOWN.
   def handle_info({ref, _}, socket) when is_reference(ref) do
@@ -77,6 +60,7 @@ defmodule MusicCleanup.Review.FilesLive do
       disc_num: int(params["disc"]),
       year: int(params["year"]),
       date: nil,
+      us_release_date: nil,
       mbid_recording: nil,
       mbid_release: nil,
       mbid_release_group: nil,
@@ -157,35 +141,20 @@ defmodule MusicCleanup.Review.FilesLive do
   def handle_event("key", _, socket), do: {:noreply, socket}
 
   defp apply_identity(%{assigns: %{file: f}} = socket, identity),
-    do: decide(socket, Apply.identity_ops(f, identity), identity.mbid_release_group)
+    do: decide(socket, Apply.identity_ops(f, identity))
 
-  # A decision: one batch, then advance. With a release group, also start the
-  # background US release date lookup for the decided file.
-  defp decide(%{assigns: %{file: f}} = socket, ops, rg \\ nil) do
+  # A decision: one batch, then advance.
+  defp decide(%{assigns: %{file: f}} = socket, ops) do
     case Store.label(ops) do
-      {:ok, _} ->
-        socket
-        |> assign(last_id: f.id, date_task: rg && {us_date_task(rg).ref, f.id}, date_batch: nil)
-        |> clear_flash()
-        |> load_file(f.id)
-
-      {:error, reason} ->
-        put_flash(socket, :error, inspect(reason))
+      {:ok, _} -> socket |> assign(last_id: f.id) |> clear_flash() |> load_file(f.id)
+      {:error, reason} -> put_flash(socket, :error, inspect(reason))
     end
-  end
-
-  defp us_date_task(rg) do
-    wikidata = Wikidata.impl()
-
-    Task.Supervisor.async_nolink(MusicCleanup.Review.TaskSupervisor, fn ->
-      wikidata.us_release_date(rg)
-    end)
   end
 
   defp edit_membership(%{assigns: %{file: f}} = socket, op) when f != nil do
     case Store.label([op]) do
       {:ok, _} ->
-        socket |> assign(last_id: f.id, date_task: nil, date_batch: nil) |> reload_in_place(f.id)
+        socket |> assign(last_id: f.id) |> reload_in_place(f.id)
 
       {:error, reason} ->
         put_flash(socket, :error, inspect(reason))
@@ -195,18 +164,10 @@ defmodule MusicCleanup.Review.FilesLive do
   defp edit_membership(socket, _op), do: socket
 
   defp undo(socket) do
-    with :ok <- undo_date(socket.assigns.date_batch),
-         {:ok, _} <- Store.undo_last() do
-      socket |> assign(date_task: nil, date_batch: nil) |> reload_after_undo()
-    else
+    case Store.undo_last() do
+      {:ok, _} -> reload_after_undo(socket)
       {:error, reason} -> put_flash(socket, :error, "Cannot undo: #{inspect(reason)}")
     end
-  end
-
-  defp undo_date(nil), do: :ok
-
-  defp undo_date(_batch) do
-    with {:ok, _} <- Store.undo_last(), do: :ok
   end
 
   defp reload_after_undo(%{assigns: %{last_id: id}} = socket) do

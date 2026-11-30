@@ -34,6 +34,7 @@ defmodule MusicCleanup.Review.ApplyTest do
     disc_num: nil,
     year: 1979,
     date: "1979-11-30",
+    us_release_date: "1979-12-08",
     mbid_recording: "rec-comfortably-numb",
     mbid_release: "rel-the-wall",
     mbid_release_group: "rg-the-wall",
@@ -70,7 +71,7 @@ defmodule MusicCleanup.Review.ApplyTest do
              confidence: 1.0,
              needs_review: 0,
              review_notes: "review:candidate",
-             us_release_date: nil,
+             us_release_date: "1979-12-08",
              matched_at: at
            } = f
 
@@ -148,6 +149,16 @@ defmodule MusicCleanup.Review.ApplyTest do
              source: :candidate,
              candidate_id: 22
            } = i
+  end
+
+  test "from_candidate resolves the US release date via Wikidata" do
+    assert {:ok, %{us_release_date: "1979-11-30"}} =
+             Apply.from_candidate(%{mbid_recording: "rec-comfortably-numb", id: 22}, @file_map)
+  end
+
+  test "resolve_us_date leaves nil without a release group" do
+    i = %{@identity | mbid_release_group: nil, us_release_date: nil}
+    assert Apply.resolve_us_date(i) == i
   end
 
   test "from_candidate with search overrides" do

@@ -123,15 +123,13 @@ defmodule MusicCleanup.Review.FilesLiveTest do
                "matched",
                0,
                "review:candidate",
-               _
+               "1979-11-30"
              ]
            ] = clean(id)
 
     assert memberships() == [["The Wall", 1979, 1, 0, "review"]]
     assert selected() == [["rec-comfortably-numb", 1], ["rec-gone", 0]]
     assert render(view) =~ "Queue empty"
-
-    eventually(fn -> [[_, _, _, _, _, _, _, _, "1979-11-30"]] = clean(id) end)
 
     render_hook(view, "key", %{"key" => "z"})
     assert clean(id) == before_clean
