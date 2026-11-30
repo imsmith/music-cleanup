@@ -232,7 +232,11 @@ defmodule MusicCleanup.MusicBrainz.RemoteTest do
             "date" => "1973-03-01",
             "country" => "GB",
             "artist-credit" => [%{"name" => "Pink Floyd", "joinphrase" => ""}],
-            "release-group" => %{"id" => "rg-1"},
+            "release-group" => %{
+              "id" => "rg-1",
+              "primary-type" => "Album",
+              "secondary-types" => ["Compilation"]
+            },
             "media" => [%{"track-count" => 6}, %{"track-count" => 4}]
           },
           %{"id" => "rel-2", "title" => "Top Level", "track-count" => 3}
@@ -248,11 +252,14 @@ defmodule MusicCleanup.MusicBrainz.RemoteTest do
                date: "1973-03-01",
                country: "GB",
                track_count: 10,
-               mbid_release_group: "rg-1"
+               mbid_release_group: "rg-1",
+               primary_type: "Album",
+               secondary_types: ["Compilation"]
              }
 
       assert r2.track_count == 3
       assert r2.mbid_release_group == nil
+      assert r2.secondary_types == []
     end
 
     test "track_count is nil when absent" do

@@ -21,6 +21,7 @@ defmodule MusicCleanup.Review.Apply do
           mbid_recording: String.t() | nil,
           mbid_release: String.t() | nil,
           mbid_release_group: String.t() | nil,
+          album_type: String.t() | nil,
           notes: String.t(),
           source: :candidate | :search | :manual | :group,
           candidate_id: integer() | nil
@@ -66,7 +67,7 @@ defmodule MusicCleanup.Review.Apply do
          album_artist: identity.album_artist,
          album_name: identity.album,
          album_year: identity.year,
-         album_type: "artist",
+         album_type: Map.get(identity, :album_type) || "artist",
          is_original: 1,
          track_number: identity.track_num,
          disc_number: identity.disc_num || 1,
@@ -137,6 +138,7 @@ defmodule MusicCleanup.Review.Apply do
          mbid_recording: cand.mbid_recording,
          mbid_release: original.mbid_release,
          mbid_release_group: original.mbid_release_group,
+         album_type: Matcher.classify_album_type(original),
          notes: Keyword.get(opts, :notes, "review:candidate"),
          source: Keyword.get(opts, :source, :candidate),
          candidate_id: cand.id

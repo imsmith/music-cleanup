@@ -66,6 +66,7 @@ defmodule MusicCleanup.Review.FilesLive do
       mbid_recording: nil,
       mbid_release: nil,
       mbid_release_group: nil,
+      album_type: nil,
       notes: "review:manual",
       source: :manual,
       candidate_id: nil

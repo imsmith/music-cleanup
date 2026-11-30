@@ -168,7 +168,9 @@ defmodule MusicCleanup.MusicBrainz.Remote do
         date: r["date"],
         country: r["country"],
         track_count: track_count(r),
-        mbid_release_group: get_in(r, ["release-group", "id"])
+        mbid_release_group: get_in(r, ["release-group", "id"]),
+        primary_type: get_in(r, ["release-group", "primary-type"]),
+        secondary_types: get_in(r, ["release-group", "secondary-types"]) || []
       }
     end)
   end

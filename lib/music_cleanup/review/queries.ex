@@ -205,7 +205,7 @@ defmodule MusicCleanup.Review.Queries do
     end
   end
 
-  @group_cols ~w(id path raw_title raw_track_num duration_ms clean_title confidence status raw_album raw_album_artist raw_year)a
+  @group_cols ~w(id path raw_title raw_track_num raw_disc_num duration_ms clean_title confidence status raw_album raw_album_artist raw_year)a
 
   @doc """
   Next source directory (`Path.dirname(original_path)`) with files in the
@@ -269,7 +269,9 @@ defmodule MusicCleanup.Review.Queries do
       files:
         for r <- rows do
           r
-          |> Map.take(~w(id raw_title raw_track_num duration_ms clean_title confidence status)a)
+          |> Map.take(
+            ~w(id raw_title raw_track_num raw_disc_num duration_ms clean_title confidence status)a
+          )
           |> Map.put(:filename, Path.basename(r.path))
         end,
       raw_summary:

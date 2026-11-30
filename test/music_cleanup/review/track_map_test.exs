@@ -36,4 +36,13 @@ defmodule MusicCleanup.Review.TrackMapTest do
   test "conflicts/1 reports a doubly-assigned track" do
     assert TrackMap.conflicts(%{1 => @t["1"], 2 => @t["1"], 3 => @t["2"], 4 => nil}) == [@t["1"]]
   end
+
+  test "raw_disc_num selects the disc; without one disc 1 wins" do
+    d1 = %{number: "1", position: 1, disc: 1, title: "d1", length_ms: nil}
+    d2 = %{number: "1", position: 1, disc: 2, title: "d2", length_ms: nil}
+    on_two = Map.put(file(1, 1, "x.mp3", 0), :raw_disc_num, 2)
+    plain = file(2, 1, "y.mp3", 0)
+    assert TrackMap.map([on_two, plain], [d1, d2]) == %{1 => d2, 2 => d1}
+    assert TrackMap.map([plain], [d2, d1]) == %{2 => d1}
+  end
 end

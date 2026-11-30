@@ -176,7 +176,9 @@ defmodule MusicCleanup.MockMusicBrainz do
          date: "1973-03-01",
          country: "GB",
          track_count: 10,
-         mbid_release_group: "rg-dark-side"
+         mbid_release_group: "rg-dark-side",
+         primary_type: "Album",
+         secondary_types: []
        }
      ]}
   end

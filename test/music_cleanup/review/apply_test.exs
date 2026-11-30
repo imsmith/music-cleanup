@@ -145,6 +145,7 @@ defmodule MusicCleanup.Review.ApplyTest do
              mbid_recording: "rec-comfortably-numb",
              mbid_release: "rel-the-wall",
              mbid_release_group: "rg-the-wall",
+             album_type: "artist",
              notes: "review:candidate",
              source: :candidate,
              candidate_id: 22
@@ -172,5 +173,12 @@ defmodule MusicCleanup.Review.ApplyTest do
   test "from_candidate passes through a metadata error" do
     assert {:error, :not_found} =
              Apply.from_candidate(%{mbid_recording: "rec-gone", id: nil}, @file_map)
+  end
+
+  test "identity_ops: membership album_type comes from the identity" do
+    ops = Apply.identity_ops(@file_map, Map.put(@identity, :album_type, "compilation"))
+
+    assert [{:insert, "album_memberships", %{album_type: "compilation"}}] =
+             Enum.filter(ops, &match?({:insert, "album_memberships", _}, &1))
   end
 end

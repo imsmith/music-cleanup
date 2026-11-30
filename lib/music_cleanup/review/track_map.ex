@@ -5,6 +5,8 @@ defmodule MusicCleanup.Review.TrackMap do
   Three passes over the files, in order, each over the files still unmapped:
   `raw_track_num` equals the track's parsed `number`; the filename's leading
   integer equals it; `duration_ms` within 3 s of `length_ms` (nearest first).
+  A number match also needs the file's `raw_disc_num` to equal the track's
+  `disc` when the file has one; without it, disc 1 is preferred.
   A track is taken once, so the automatic pass never produces a conflict.
   """
 
@@ -54,19 +56,25 @@ defmodule MusicCleanup.Review.TrackMap do
 
   def number(_), do: nil
 
-  defp by_raw(%{raw_track_num: n}, tracks) when is_integer(n), do: by_number(n, tracks)
+  defp by_raw(%{raw_track_num: n} = f, tracks) when is_integer(n), do: by_number(n, f, tracks)
   defp by_raw(_, _), do: nil
 
-  defp by_filename(%{filename: name}, tracks) when is_binary(name) do
+  defp by_filename(%{filename: name} = f, tracks) when is_binary(name) do
     case Regex.run(~r/^\s*(\d{1,3})/, name) do
-      [_, d] -> by_number(String.to_integer(d), tracks)
+      [_, d] -> by_number(String.to_integer(d), f, tracks)
       nil -> nil
     end
   end
 
   defp by_filename(_, _), do: nil
 
-  defp by_number(n, tracks), do: Enum.find(tracks, &(number(&1) == n))
+  defp by_number(n, %{raw_disc_num: disc}, tracks) when is_integer(disc),
+    do: Enum.find(tracks, &(number(&1) == n and &1[:disc] == disc))
+
+  defp by_number(n, _file, tracks) do
+    hits = Enum.filter(tracks, &(number(&1) == n))
+    Enum.find(hits, &(&1[:disc] in [1, nil])) || List.first(hits)
+  end
 
   defp by_duration(%{duration_ms: ms}, tracks) when is_integer(ms) do
     tracks

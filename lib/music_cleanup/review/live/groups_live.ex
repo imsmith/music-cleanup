@@ -161,7 +161,7 @@ defmodule MusicCleanup.Review.GroupsLive do
 
     case {TrackMap.conflicts(mapping), mapped} do
       {[t | _], _} ->
-        put_flash(socket, :error, "two files mapped to track #{t.number}")
+        put_flash(socket, :error, "two files mapped to track #{number(t, socket.assigns.tracks)}")
 
       {[], []} ->
         put_flash(socket, :error, "no files mapped")
@@ -195,6 +195,7 @@ defmodule MusicCleanup.Review.GroupsLive do
       mbid_recording: t.mbid_recording,
       mbid_release: r.mbid_release,
       mbid_release_group: r.mbid_release_group,
+      album_type: Matcher.classify_album_type(r),
       notes: "review:group",
       source: :group,
       candidate_id: nil
@@ -261,6 +262,13 @@ defmodule MusicCleanup.Review.GroupsLive do
     Enum.map_join([:album, :album_artist, :year], " | ", fn k ->
       "#{k}: " <> Enum.map_join(s[k], ", ", fn {v, n} -> ~s("#{v}" ×#{n}) end)
     end)
+  end
+
+  # "disc-number" once the release has more than one disc.
+  defp number(t, tracks) do
+    if tracks |> Enum.map(& &1.disc) |> Enum.uniq() |> length() > 1,
+      do: "#{t.disc}-#{t.number}",
+      else: t.number
   end
 
   defp mmss(nil), do: nil
@@ -344,14 +352,14 @@ defmodule MusicCleanup.Review.GroupsLive do
                         value={i}
                         selected={@mapping[f.id] == t}
                       >
-                        {"#{t.number}. #{t.title} (#{mmss(t.length_ms)})"}
+                        {"#{number(t, @tracks)}. #{t.title} (#{mmss(t.length_ms)})"}
                       </option>
                     </select>
                   </td>
                 </tr>
               </table>
               <p :if={(c = TrackMap.conflicts(@mapping)) != []} id="conflict">
-                conflict: {Enum.map_join(c, ", ", &"#{&1.number}. #{&1.title}")}
+                conflict: {Enum.map_join(c, ", ", &"#{number(&1, @tracks)}. #{&1.title}")}
               </p>
               <button type="submit">Apply</button>
             </form>
