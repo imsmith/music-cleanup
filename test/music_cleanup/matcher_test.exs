@@ -227,6 +227,8 @@ defmodule MusicCleanup.MatcherTest do
   test "identify --refresh replaces candidates instead of appending", %{db: db} do
     insert_fingerprinted(db, "many-fingerprint")
     {:ok, 1} = Matcher.identify(db)
+    # Refresh targets matches made before confidence tracking.
+    :ok = Db.execute(db, "UPDATE files SET confidence = NULL")
     {:ok, 1} = Matcher.identify(db, refresh: true)
     {:ok, [[10]]} = Db.query(db, "SELECT count(*) FROM file_candidates")
     {:ok, [[2]]} = Db.query(db, "SELECT count(*) FROM album_memberships")
@@ -240,5 +242,33 @@ defmodule MusicCleanup.MatcherTest do
 
     assert {:ok, 0} = Matcher.identify(db, refresh: true)
     {:ok, [["Kept"]]} = Db.query(db, "SELECT clean_title FROM files")
+  end
+
+  test "identify --refresh leaves confidence-tracked matches alone", %{db: db} do
+    insert_fingerprinted(db, "known-fingerprint")
+    {:ok, 1} = Matcher.identify(db)
+    assert {:ok, 0} = Matcher.identify(db, refresh: true)
+  end
+
+  test "identify --refresh keeps a match when AcoustID errors", %{db: db} do
+    Db.execute(db, """
+    INSERT INTO files (path, original_path, format, fingerprint, fingerprint_duration, status,
+                       clean_title, clean_artist, mbid_recording)
+    VALUES ('/music/k.flac', '/music/k.flac', 'flac', 'error-fingerprint', 382, 'matched',
+            'Kept', 'Band', 'rec-kept')
+    """)
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {:ok, 0} = Matcher.identify(db, refresh: true)
+      end)
+
+    assert log =~ "kept match"
+
+    {:ok, [["matched", "Kept", "Band", "rec-kept", 0]]} =
+      Db.query(
+        db,
+        "SELECT status, clean_title, clean_artist, mbid_recording, needs_review FROM files"
+      )
   end
 end

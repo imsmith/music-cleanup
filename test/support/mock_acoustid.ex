@@ -51,5 +51,7 @@ defmodule MusicCleanup.MockAcoustID do
      ]}
   end
 
+  def lookup("error-fingerprint", _duration), do: {:error, :timeout}
+
   def lookup(_, _), do: {:ok, []}
 end

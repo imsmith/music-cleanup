@@ -4,16 +4,20 @@ defmodule MusicCleanup.Matcher do
   recordings and releases, ranks album memberships, and updates file metadata.
   """
 
+  require Logger
+
   alias MusicCleanup.Db
 
   @query_fingerprinted """
-  SELECT id, fingerprint, fingerprint_duration, raw_track_num, raw_disc_num FROM files
+  SELECT id, fingerprint, fingerprint_duration, raw_track_num, raw_disc_num, status FROM files
   WHERE status = 'fingerprinted'
   """
 
+  # Refresh re-identifies matches made before confidence was tracked; a human
+  # (`review:`) decision is never overwritten.
   @query_refresh """
-  SELECT id, fingerprint, fingerprint_duration, raw_track_num, raw_disc_num FROM files
-  WHERE status IN ('fingerprinted', 'matched')
+  SELECT id, fingerprint, fingerprint_duration, raw_track_num, raw_disc_num, status FROM files
+  WHERE (status = 'fingerprinted' OR (status = 'matched' AND confidence IS NULL))
     AND (review_notes IS NULL OR review_notes NOT LIKE 'review:%')
   """
 
@@ -65,6 +69,11 @@ defmodule MusicCleanup.Matcher do
   For each file: AcoustID lookup -> MusicBrainz metadata -> rank releases ->
   create album memberships. Updates file with clean metadata + status='matched'.
   Unidentifiable files get status='unidentifiable', needs_review=1.
+
+  With `refresh: true`, an already matched file is only downgraded on a
+  definitive AcoustID answer (no recordings); an AcoustID or MusicBrainz error,
+  or a recording with no releases, leaves it as it was, logs a warning, and is
+  not counted.
   """
   @spec identify(Exqlite.Sqlite3.db(), keyword()) :: {:ok, non_neg_integer()}
   def identify(db, opts \\ []) do
@@ -78,12 +87,13 @@ defmodule MusicCleanup.Matcher do
     {:ok, rows} = Db.query(db, query)
 
     count =
-      Enum.reduce(rows, 0, fn [id, fingerprint, duration, track, disc], acc ->
-        file = %{id: id, track: track, disc: disc, threshold: threshold}
+      Enum.reduce(rows, 0, fn [id, fingerprint, duration, track, disc, status], acc ->
+        file = %{id: id, track: track, disc: disc, threshold: threshold, status: status}
 
         case identify_file(db, file, fingerprint, duration, acoustid, musicbrainz, wikidata) do
           :ok -> acc + 1
           :unidentifiable -> acc + 1
+          :skipped -> acc
         end
       end)
 
@@ -92,13 +102,14 @@ defmodule MusicCleanup.Matcher do
 
   defp identify_file(db, file, fingerprint, duration, acoustid, musicbrainz, wikidata) do
     file_id = file.id
+    lookup = acoustid.lookup(fingerprint, duration)
 
-    with {:ok, results} when results != [] <- acoustid.lookup(fingerprint, duration),
-         :ok <- persist_candidates(db, file_id, results),
+    with {:ok, results} when results != [] <- lookup,
          %{recordings: [first_recording | _]} = best <- best_acoustid_result(results),
          recording_mbid <- first_recording.mbid,
          {:ok, metadata} <- musicbrainz.recording_metadata(recording_mbid),
          {:ok, releases} when releases != [] <- musicbrainz.recording_releases(recording_mbid) do
+      :ok = persist_candidates(db, file_id, results)
       ranked = rank_releases(releases)
       original = List.first(ranked)
 
@@ -128,10 +139,30 @@ defmodule MusicCleanup.Matcher do
       create_album_memberships(db, file_id, ranked, metadata)
       :ok
     else
-      _ ->
-        Db.execute(db, @update_unidentifiable, [file_id])
-        :unidentifiable
+      failure -> fail(db, file, lookup, failure)
     end
+  end
+
+  # Only "AcoustID knows no recording" is definitive; anything else may be
+  # transient, so an existing match is kept untouched.
+  defp fail(db, %{status: "matched"} = file, lookup, failure) do
+    if definitive?(lookup) do
+      mark_unidentifiable(db, file.id, lookup)
+    else
+      Logger.warning("identify: kept match for file #{file.id}: #{inspect(failure)}")
+      :skipped
+    end
+  end
+
+  defp fail(db, file, lookup, _failure), do: mark_unidentifiable(db, file.id, lookup)
+
+  defp definitive?({:ok, results}), do: best_acoustid_result(results) == nil
+  defp definitive?(_), do: false
+
+  defp mark_unidentifiable(db, file_id, lookup) do
+    with {:ok, [_ | _] = results} <- lookup, do: persist_candidates(db, file_id, results)
+    Db.execute(db, @update_unidentifiable, [file_id])
+    :unidentifiable
   end
 
   @doc """

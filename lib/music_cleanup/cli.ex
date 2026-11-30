@@ -9,8 +9,8 @@ defmodule MusicCleanup.CLI do
     * `discography` - build artist discographies (`--resolve`, `--fetch`)
     * `fingerprint` - compute AcoustID fingerprints
     * `identify` - identify fingerprinted files via AcoustID + MusicBrainz
-      (`--refresh` re-identifies matched files, skipping ones a human has
-      decided)
+      (`--refresh` also re-identifies matched files that have no confidence,
+      skipping ones a human has decided; a lookup error keeps the match)
     * `dedup` - group matched files into duplicate sets
     * `tag` - write clean tags; skips matched primaries whose duplicate group
       is unconfirmed
