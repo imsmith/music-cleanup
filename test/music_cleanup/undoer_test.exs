@@ -97,4 +97,28 @@ defmodule MusicCleanup.UndoerTest do
     batch_ids = Enum.map(batches, & &1.batch_id)
     assert batch_id in batch_ids
   end
+
+  test "review batches are invisible to list_batches and undo_last", %{
+    db: db,
+    file_id: file_id,
+    batch_id: batch_id
+  } do
+    :ok =
+      Db.execute(
+        db,
+        """
+        INSERT INTO changelog (batch_id, file_id, action, field, old_value, new_value, timestamp,
+                               table_name, row_id)
+        VALUES ('review-batch', ?1, 'review', 'review_notes', NULL, 'review:accept',
+                datetime('now', '+1 minute'), 'files', ?1)
+        """,
+        [file_id]
+      )
+
+    assert [%{batch_id: ^batch_id}] = Undoer.list_batches(db)
+    assert {:ok, 2} = Undoer.undo_last(db)
+
+    {:ok, [[status]]} = Db.query(db, "SELECT status FROM files WHERE id = ?1", [file_id])
+    assert status == "matched"
+  end
 end

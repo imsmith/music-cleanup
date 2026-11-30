@@ -6,7 +6,8 @@ defmodule MusicCleanup.Undoer do
   alias MusicCleanup.Db
 
   @doc """
-  List recent batches from changelog, excluding undo entries.
+  List recent tag-write batches from changelog (review-tool batches are
+  undone by the review tool, not here).
   Returns up to 20 batches ordered by most recent first.
   """
   @spec list_batches(Exqlite.Sqlite3.db()) :: [map()]
@@ -18,7 +19,7 @@ defmodule MusicCleanup.Undoer do
            MAX(timestamp) AS last_at,
            GROUP_CONCAT(DISTINCT action) AS actions
     FROM changelog
-    WHERE action != 'undo'
+    WHERE action = 'tag_write'
     GROUP BY batch_id
     ORDER BY MAX(timestamp) DESC
     LIMIT 20
@@ -38,14 +39,14 @@ defmodule MusicCleanup.Undoer do
   end
 
   @doc """
-  Return the most recent batch_id from changelog (excluding undo actions).
+  Return the most recent tag-write batch_id from changelog.
   Returns nil if no batches exist.
   """
   @spec last_batch_id(Exqlite.Sqlite3.db()) :: String.t() | nil
   def last_batch_id(db) do
     sql = """
     SELECT batch_id FROM changelog
-    WHERE action != 'undo'
+    WHERE action = 'tag_write'
     ORDER BY timestamp DESC, id DESC
     LIMIT 1
     """
@@ -67,7 +68,7 @@ defmodule MusicCleanup.Undoer do
     sql = """
     SELECT id, file_id, action, field, old_value, new_value
     FROM changelog
-    WHERE batch_id = ?1 AND action != 'undo'
+    WHERE batch_id = ?1 AND action = 'tag_write'
     ORDER BY id DESC
     """
 
@@ -75,14 +76,12 @@ defmodule MusicCleanup.Undoer do
     undo_batch_id = MusicCleanup.Tagger.generate_batch_id()
 
     count =
-      Enum.reduce(rows, 0, fn [_id, file_id, action, field, _old_value, _new_value], acc ->
-        if action == "tag_write" do
-          Db.execute(
-            db,
-            "UPDATE files SET status = 'matched', tagged_at = NULL WHERE id = ?1",
-            [file_id]
-          )
-        end
+      Enum.reduce(rows, 0, fn [_id, file_id, _action, field, _old_value, _new_value], acc ->
+        Db.execute(
+          db,
+          "UPDATE files SET status = 'matched', tagged_at = NULL WHERE id = ?1",
+          [file_id]
+        )
 
         Db.execute(
           db,
