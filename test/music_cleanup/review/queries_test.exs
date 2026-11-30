@@ -130,4 +130,47 @@ defmodule MusicCleanup.Review.QueriesTest do
     assert %{candidates: [%{rank: 1}, %{rank: 2}, %{rank: nil, mbid_recording: "rec-manual"}]} =
              Store.read(&Queries.next_review_file(&1))
   end
+
+  defp dir_file(path, track, album, notes \\ nil) do
+    exec(
+      "INSERT INTO files (path, original_path, format, raw_track_num, raw_album, raw_album_artist, raw_year, needs_review, status, review_notes) VALUES (?1, ?1, 'mp3', ?2, ?3, 'PF', 1973, ?4, 'unidentifiable', ?5)",
+      [path, track, album, if(notes, do: 0, else: 1), notes]
+    )
+
+    [[id]] = q("SELECT MAX(id) FROM files")
+    id
+  end
+
+  test "next_group: largest dir first, files and raw_summary ordered, cursor wraps" do
+    b = dir_file("/a/b.mp3", nil, nil)
+    a1 = dir_file("/z/02 x.mp3", 2, "DSOTM")
+    a2 = dir_file("/z/b.mp3", nil, "DSOTM")
+    a0 = dir_file("/z/a.mp3", nil, nil)
+    a3 = dir_file("/z/01 y.mp3", 1, "DSOTM")
+
+    assert %{dir: "/z", files: files, raw_summary: summary} = Store.read(&Queries.next_group(&1))
+    assert Enum.map(files, & &1.id) == [a3, a1, a0, a2]
+
+    assert %{id: ^a3, filename: "01 y.mp3", raw_track_num: 1, status: "unidentifiable"} =
+             hd(files)
+
+    assert summary == %{
+             album: [{"DSOTM", 3}, {"", 1}],
+             album_artist: [{"PF", 4}],
+             year: [{1973, 4}]
+           }
+
+    assert %{dir: "/a", files: [%{id: ^b}]} = Store.read(&Queries.next_group(&1, "/z"))
+    assert %{dir: "/z"} = Store.read(&Queries.next_group(&1, "/a"))
+  end
+
+  test "next_group skips dirs whose files are all decided; nil when empty" do
+    dir_file("/done/1.mp3", 1, "X", "review:dismissed")
+    dir_file("/done/2.mp3", 2, "X", "review:group")
+    assert Store.read(&Queries.next_group(&1)) == nil
+
+    dir_file("/open/1.mp3", 1, "X")
+    assert %{dir: "/open"} = Store.read(&Queries.next_group(&1, "/done"))
+    assert %{dir: "/open"} = Store.read(&Queries.next_group(&1, "/open"))
+  end
 end

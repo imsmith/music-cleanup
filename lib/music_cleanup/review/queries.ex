@@ -205,6 +205,76 @@ defmodule MusicCleanup.Review.Queries do
     end
   end
 
+  @group_cols ~w(id path raw_title raw_track_num duration_ms clean_title confidence status raw_album raw_album_artist raw_year)a
+
+  @doc """
+  Next source directory (`Path.dirname(original_path)`) with files in the
+  review queue (see `review_open_sql/0`), largest open group first, then
+  `dir ASC`. After `after_dir` (whose open size is looked up even if it is now
+  zero) the first group sorting after it, wrapping to the first; nil when none.
+  """
+  def next_group(db, after_dir \\ nil) do
+    groups = open_groups(db)
+
+    sorted =
+      groups
+      |> Enum.map(fn {dir, fs} -> {length(fs), dir} end)
+      |> Enum.sort_by(fn {n, dir} -> {-n, dir} end)
+
+    size = length(Map.get(groups, after_dir, []))
+    after_rows = Enum.filter(sorted, fn {n, d} -> n < size or (n == size and d > after_dir) end)
+
+    case after_rows ++ sorted do
+      [{_, dir} | _] -> group(dir, groups[dir])
+      [] -> nil
+    end
+  end
+
+  @doc "The open group for `dir` (see `next_group/2`), or nil when it has no open files."
+  def load_dir(db, dir) do
+    case open_groups(db)[dir] do
+      nil -> nil
+      rows -> group(dir, rows)
+    end
+  end
+
+  # ponytail: SQLite has no dirname, so every open file is grouped in Elixir;
+  # store the dir as a column if the queue outgrows memory.
+  defp open_groups(db) do
+    cols = Enum.map_join(@group_cols, ", ", &if(&1 == :path, do: "original_path", else: &1))
+
+    {:ok, rows} =
+      Db.query(
+        db,
+        "SELECT #{cols} FROM files WHERE #{@review_open} " <>
+          "ORDER BY raw_track_num IS NULL, raw_track_num ASC, original_path ASC",
+        []
+      )
+
+    rows
+    |> Enum.map(&(@group_cols |> Enum.zip(&1) |> Map.new()))
+    |> Enum.group_by(&Path.dirname(&1.path))
+  end
+
+  defp group(dir, rows) do
+    %{
+      dir: dir,
+      files:
+        for r <- rows do
+          r
+          |> Map.take(~w(id raw_title raw_track_num duration_ms clean_title confidence status)a)
+          |> Map.put(:filename, Path.basename(r.path))
+        end,
+      raw_summary:
+        Map.new([album: :raw_album, album_artist: :raw_album_artist, year: :raw_year], fn {k, col} ->
+          {k,
+           rows
+           |> Enum.frequencies_by(&(Map.fetch!(&1, col) || ""))
+           |> Enum.sort_by(fn {v, n} -> {-n, v} end)}
+        end)
+    }
+  end
+
   @raw ~w(artist album_artist album title track_num disc_num year genre)a
   @clean ~w(artist album_artist album title track_num disc_num year date)a
   @top ~w(id path format duration_ms bitrate confidence status review_notes)a
