@@ -26,5 +26,22 @@ defmodule MusicCleanup do
   files as they arrive would be a different product. If the collection keeps
   growing after the one-time cleanup, that daemon can be built on top of these
   stages as workers.
+
+  ## Review tool
+
+  `mix music.review` is the one long-running task. It starts
+  `MusicCleanup.Review.Supervisor`, which holds Phoenix.PubSub, a
+  `Task.Supervisor` for live MusicBrainz searches, and
+  `MusicCleanup.Review.Store` (which owns the SQLite connection and serializes
+  all review writes as undoable changelog batches), plus a Phoenix LiveView
+  endpoint bound to 127.0.0.1 on `config.review.port` (default 4040). It prints
+  the URL and runs until Ctrl-C. Nothing review-related starts under any other
+  task; `MusicCleanup.Application` is unchanged.
+
+  The tool has four queues: Groups, Files, Artists and Duplicates. Decisions
+  set `clean_*` columns and flags only; `mix music.tag` writes the tags. Each
+  decision is one changelog batch, and `z` undoes the newest one, which is
+  refused once the file has been tagged. Design:
+  `docs/superpowers/specs/2026-11-29-review-tool-design.md`.
   """
 end

@@ -1,6 +1,22 @@
 defmodule MusicCleanup.CLI do
   @moduledoc """
-  CLI entry points for mix aliases: scan, stats, search, init.
+  CLI entry points for mix aliases:
+
+    * `scan` - scan the source directory for new audio files
+    * `stats` - print collection statistics
+    * `search` - search the local index by title
+    * `init` - create a config file
+    * `discography` - build artist discographies (`--resolve`, `--fetch`)
+    * `fingerprint` - compute AcoustID fingerprints
+    * `identify` - identify fingerprinted files via AcoustID + MusicBrainz
+      (`--refresh` re-identifies matched files, skipping ones a human has
+      decided)
+    * `dedup` - group matched files into duplicate sets
+    * `tag` - write clean tags; skips matched primaries whose duplicate group
+      is unconfirmed
+    * `undo` - list or undo tag batches (`--last`, `--all`)
+    * `review` - start the local browser review tool (long-running; see
+      `MusicCleanup` for what it starts)
   """
 
   alias MusicCleanup.{
