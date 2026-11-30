@@ -114,50 +114,52 @@ defmodule MusicCleanup.Deduplicator do
     rows != []
   end
 
-  defp merge_album_memberships(db, primary_id, other_ids) do
-    Enum.each(other_ids, fn other_id ->
-      {:ok, memberships} =
+  @membership_cols ~w(album_artist album_name album_year edition album_type track_number disc_number mbid_release source)a
+
+  @doc """
+  Membership rows on `other_ids` whose `(album_artist, album_name)` is absent on
+  `primary_id`, as insert-ready maps with `file_id` set to `primary_id`.
+  """
+  @spec memberships_to_merge(term(), integer(), [integer()]) :: [map()]
+  def memberships_to_merge(db, primary_id, other_ids) do
+    {:ok, have} =
+      Db.query(
+        db,
+        "SELECT album_artist, album_name FROM album_memberships WHERE file_id = ?",
+        [primary_id]
+      )
+
+    other_ids
+    |> Enum.flat_map(fn other_id ->
+      {:ok, rows} =
         Db.query(
           db,
-          "SELECT album_artist, album_name, album_year, edition, album_type, track_number, disc_number, mbid_release, source FROM album_memberships WHERE file_id = ?",
+          "SELECT #{Enum.join(Enum.map(@membership_cols, &to_string/1), ", ")} FROM album_memberships WHERE file_id = ?",
           [other_id]
         )
 
-      Enum.each(memberships, fn [album_artist, album_name | rest] ->
-        {:ok, existing} =
-          Db.query(
-            db,
-            "SELECT 1 FROM album_memberships WHERE file_id = ? AND album_artist = ? AND album_name = ? LIMIT 1",
-            [primary_id, album_artist, album_name]
-          )
-
-        if existing == [] do
-          [album_year, edition, album_type, track_number, disc_number, mbid_release, source] =
-            rest
-
-          :ok =
-            Db.execute(
-              db,
-              """
-              INSERT INTO album_memberships
-                (file_id, album_artist, album_name, album_year, edition, album_type, track_number, disc_number, mbid_release, source)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-              """,
-              [
-                primary_id,
-                album_artist,
-                album_name,
-                album_year,
-                edition,
-                album_type,
-                track_number,
-                disc_number,
-                mbid_release,
-                source
-              ]
-            )
-        end
-      end)
+      rows
     end)
+    |> Enum.uniq_by(fn [artist, album | _] -> [artist, album] end)
+    |> Enum.reject(fn [artist, album | _] -> [artist, album] in have end)
+    |> Enum.map(fn row ->
+      Map.put(Map.new(Enum.zip(@membership_cols, row)), :file_id, primary_id)
+    end)
+  end
+
+  defp merge_album_memberships(db, primary_id, other_ids) do
+    for row <- memberships_to_merge(db, primary_id, other_ids) do
+      cols = Map.keys(row)
+      names = Enum.map(cols, &to_string/1)
+
+      :ok =
+        Db.execute(
+          db,
+          "INSERT INTO album_memberships (#{Enum.join(names, ", ")}) VALUES (#{Enum.map_join(cols, ", ", fn _ -> "?" end)})",
+          Enum.map(cols, &Map.fetch!(row, &1))
+        )
+    end
+
+    :ok
   end
 end
