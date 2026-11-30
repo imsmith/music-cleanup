@@ -140,11 +140,42 @@ defmodule MusicCleanup.TaggerTest do
         [dest]
       )
 
-      {:ok, count} = Tagger.tag(db, [])
-      assert count == 1
+      assert {:ok, %{tagged: 1, skipped_unresolved: 0}} = Tagger.tag(db, [])
 
       {:ok, [[status]]} = Db.query(db, "SELECT status FROM files WHERE id = 1")
       assert status == "tagged"
+    end
+
+    @tag :tmp_dir
+    test "gates on resolved duplicate groups and reports skips", %{db: db, tmp_dir: tmp_dir} do
+      Db.execute(
+        db,
+        "INSERT INTO duplicate_groups (id, fingerprint, resolved) VALUES (1, 'a', 1), (2, 'b', 0)",
+        []
+      )
+
+      for {id, group, primary} <- [{1, 1, 1}, {2, 2, 1}, {3, nil, 0}] do
+        dest = Path.join(tmp_dir, "f#{id}.flac")
+        File.cp!(Path.join(@fixtures_dir, "tagged.flac"), dest)
+
+        Db.execute(
+          db,
+          """
+          INSERT INTO files (id, path, original_path, format, status, duplicate_group_id, is_primary,
+                             clean_artist, clean_title, clean_album)
+          VALUES (?1, ?2, ?2, 'flac', 'matched', ?3, ?4, 'A', 'T', 'Al')
+          """,
+          [id, dest, group, primary]
+        )
+      end
+
+      assert {:ok, %{tagged: 2, skipped_unresolved: 1}} = Tagger.tag(db)
+
+      {:ok, [[status, tagged_at]]} =
+        Db.query(db, "SELECT status, tagged_at FROM files WHERE id = 2")
+
+      assert status == "matched"
+      assert tagged_at == nil
     end
   end
 end

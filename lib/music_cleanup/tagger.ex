@@ -115,13 +115,27 @@ defmodule MusicCleanup.Tagger do
   @doc """
   Tag all matched files with their clean metadata.
 
-  Queries files with status='matched' and (is_primary=1 or no duplicate_group).
+  Queries files with status='matched' that have no duplicate_group, or are the
+  primary of a resolved group. Primaries of unresolved groups are skipped and
+  counted in `skipped_unresolved`.
   For each file, builds a metadata map from clean_* columns, calls tag_file,
   and updates status to 'tagged'.
   """
-  @spec tag(Exqlite.Sqlite3.db(), keyword()) :: {:ok, non_neg_integer()} | {:error, term()}
+  @spec tag(Exqlite.Sqlite3.db(), keyword()) ::
+          {:ok, %{tagged: non_neg_integer(), skipped_unresolved: non_neg_integer()}}
+          | {:error, term()}
   def tag(db, _opts \\ []) do
     batch_id = generate_batch_id()
+
+    {:ok, [[skipped_unresolved]]} =
+      Db.query(
+        db,
+        """
+        SELECT count(*) FROM files f
+        JOIN duplicate_groups g ON f.duplicate_group_id = g.id
+        WHERE f.status = 'matched' AND f.is_primary = 1 AND g.resolved = 0
+        """
+      )
 
     {:ok, rows} =
       Db.query(
@@ -132,7 +146,10 @@ defmodule MusicCleanup.Tagger do
                clean_track_num, clean_disc_num, clean_year, clean_genre
         FROM files
         WHERE status = 'matched'
-          AND (is_primary = 1 OR duplicate_group_id IS NULL)
+          AND (duplicate_group_id IS NULL
+               OR (is_primary = 1
+                   AND EXISTS (SELECT 1 FROM duplicate_groups g
+                               WHERE g.id = files.duplicate_group_id AND g.resolved = 1)))
         """
       )
 
@@ -176,7 +193,7 @@ defmodule MusicCleanup.Tagger do
         end
       end)
 
-    {:ok, tagged_count}
+    {:ok, %{tagged: tagged_count, skipped_unresolved: skipped_unresolved}}
   end
 
   # Convert clean_* keys to ffmpeg metadata keys

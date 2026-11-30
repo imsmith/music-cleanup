@@ -225,9 +225,13 @@ defmodule MusicCleanup.CLI do
     flags = parse_flags(System.argv())
 
     opts = if flags[:retry_errors], do: [retry_errors: true], else: []
-    {:ok, count} = Tagger.tag(db, opts)
+    {:ok, %{tagged: count, skipped_unresolved: skipped}} = Tagger.tag(db, opts)
 
-    IO.puts("Tagged #{Progress.format_number(count)} files.")
+    IO.puts(
+      "Tagged #{Progress.format_number(count)} files. " <>
+        "#{Progress.format_number(skipped)} files await duplicate review."
+    )
+
     Db.close(db)
   end
 
