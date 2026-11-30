@@ -17,6 +17,7 @@ defmodule MusicCleanup.Review.Router do
     live_session :review do
       live("/", MusicCleanup.Review.HomeLive)
       live("/duplicates", MusicCleanup.Review.DuplicatesLive)
+      live("/artists", MusicCleanup.Review.ArtistsLive)
     end
   end
 

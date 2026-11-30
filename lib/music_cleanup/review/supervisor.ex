@@ -9,6 +9,7 @@ defmodule MusicCleanup.Review.Supervisor do
     children = [
       {Phoenix.PubSub, name: MusicCleanup.Review.PubSub},
       {MusicCleanup.Review.Store, db_path: opts[:db_path]},
+      {Task.Supervisor, name: MusicCleanup.Review.TaskSupervisor},
       MusicCleanup.Review.Endpoint
     ]
 
