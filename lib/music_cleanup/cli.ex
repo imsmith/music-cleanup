@@ -306,24 +306,29 @@ defmodule MusicCleanup.CLI do
   def review do
     {:ok, config} = load_config()
     port = get_in(config, [:review, :port]) || 4040
-    endpoint = MusicCleanup.Review.Endpoint
-    existing = Application.get_env(:music_cleanup, endpoint, [])
-
-    Application.put_env(
-      :music_cleanup,
-      endpoint,
-      Keyword.merge(existing,
-        server: true,
-        http: [ip: {127, 0, 0, 1}, port: port],
-        secret_key_base: Base.encode64(:crypto.strong_rand_bytes(48))
-      )
-    )
+    Application.put_env(:music_cleanup, MusicCleanup.Review.Endpoint, review_endpoint_env(port))
 
     {:ok, _} =
       MusicCleanup.Review.Supervisor.start_link(db_path: @db_path, port: port, config: config)
 
     IO.puts("Review tool: http://127.0.0.1:#{port}/")
     Process.sleep(:infinity)
+  end
+
+  @doc """
+  Endpoint env for `review/0`: the configured env plus server, bind address,
+  a fresh secret, and `url` so `check_origin` accepts the printed
+  `http://127.0.0.1:<port>` origin.
+  """
+  def review_endpoint_env(port) do
+    :music_cleanup
+    |> Application.get_env(MusicCleanup.Review.Endpoint, [])
+    |> Keyword.merge(
+      server: true,
+      http: [ip: {127, 0, 0, 1}, port: port],
+      url: [host: "127.0.0.1", port: port],
+      secret_key_base: Base.encode64(:crypto.strong_rand_bytes(48))
+    )
   end
 
   # --- Helpers ---
