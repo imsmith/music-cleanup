@@ -47,6 +47,32 @@ defmodule MusicCleanup.MusicBrainz.Remote do
     end
   end
 
+  @impl true
+  def search_recording(query) do
+    case get("/recording", query: [query: query, fmt: "json", limit: 10, inc: "releases"]) do
+      {:ok, json} -> {:ok, parse_recording_search(json)}
+      {:error, _} = err -> err
+    end
+  end
+
+  @impl true
+  def search_release(query) do
+    case get("/release", query: [query: query, fmt: "json", limit: 10]) do
+      {:ok, json} -> {:ok, parse_release_search(json)}
+      {:error, _} = err -> err
+    end
+  end
+
+  @impl true
+  def release_tracks(mbid_release) do
+    case get("/release/#{mbid_release}",
+           query: [inc: "recordings+artist-credits", fmt: "json"]
+         ) do
+      {:ok, json} -> {:ok, parse_release_tracks(json)}
+      {:error, _} = err -> err
+    end
+  end
+
   # --- Parse functions (public for testing) ---
 
   @doc "Parse artist search results from MusicBrainz JSON."
@@ -101,11 +127,7 @@ defmodule MusicCleanup.MusicBrainz.Remote do
   @doc "Parse recording metadata from MusicBrainz JSON."
   def parse_recording_metadata(json) do
     credits = json["artist-credit"] || []
-
-    artist_credit =
-      credits
-      |> Enum.map(fn c -> (c["name"] || "") <> (c["joinphrase"] || "") end)
-      |> Enum.join()
+    artist_credit = join_credits(credits)
 
     first_artist = List.first(credits) || %{}
     artist_map = first_artist["artist"] || %{}
@@ -118,7 +140,83 @@ defmodule MusicCleanup.MusicBrainz.Remote do
     }
   end
 
+  @doc "Parse recording search results (with embedded releases) from MusicBrainz JSON."
+  def parse_recording_search(%{"recordings" => recordings}) do
+    Enum.map(recordings, fn r ->
+      %{
+        mbid_recording: r["id"],
+        title: r["title"],
+        artist_credit: join_credits(r["artist-credit"]),
+        length_ms: r["length"],
+        releases:
+          Enum.map(r["releases"] || [], fn rel ->
+            %{mbid_release: rel["id"], title: rel["title"], date: rel["date"]}
+          end)
+      }
+    end)
+  end
+
+  def parse_recording_search(_), do: []
+
+  @doc "Parse release search results from MusicBrainz JSON."
+  def parse_release_search(%{"releases" => releases}) do
+    Enum.map(releases, fn r ->
+      %{
+        mbid_release: r["id"],
+        title: r["title"],
+        artist_credit: join_credits(r["artist-credit"]),
+        date: r["date"],
+        country: r["country"],
+        track_count: track_count(r),
+        mbid_release_group: get_in(r, ["release-group", "id"])
+      }
+    end)
+  end
+
+  def parse_release_search(_), do: []
+
+  @doc "Parse a release lookup (`inc=recordings+artist-credits`) into a flat tracklist."
+  def parse_release_tracks(%{"media" => media} = json) do
+    release_credit = join_credits(json["artist-credit"])
+
+    for {medium, index} <- Enum.with_index(media, 1),
+        t <- medium["tracks"] || [] do
+      recording = t["recording"] || %{}
+
+      %{
+        position: t["position"],
+        number: t["number"],
+        title: t["title"],
+        mbid_recording: recording["id"],
+        length_ms: t["length"] || recording["length"],
+        disc: medium["position"] || index,
+        artist_credit: recording_credit(recording, release_credit)
+      }
+    end
+  end
+
+  def parse_release_tracks(_), do: []
+
   # --- Private ---
+
+  defp join_credits(credits) do
+    (credits || [])
+    |> Enum.map(fn c -> (c["name"] || "") <> (c["joinphrase"] || "") end)
+    |> Enum.join()
+  end
+
+  defp recording_credit(recording, fallback) do
+    case join_credits(recording["artist-credit"]) do
+      "" -> fallback
+      credit -> credit
+    end
+  end
+
+  defp track_count(%{"media" => [_ | _] = media}) do
+    media |> Enum.map(&(&1["track-count"] || 0)) |> Enum.sum()
+  end
+
+  defp track_count(r), do: r["track-count"]
 
   defp get(path, opts) do
     MusicCleanup.RateLimiter.acquire(:musicbrainz)

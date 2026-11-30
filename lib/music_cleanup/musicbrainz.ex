@@ -18,6 +18,15 @@ defmodule MusicCleanup.MusicBrainz do
   @doc "Fetch metadata for a recording by MusicBrainz recording ID."
   @callback recording_metadata(mbid_recording :: String.t()) :: {:ok, map()} | {:error, term()}
 
+  @doc "Search recordings by free text. Each result carries the releases it appears on."
+  @callback search_recording(query :: String.t()) :: {:ok, [map()]} | {:error, term()}
+
+  @doc "Search releases by free text."
+  @callback search_release(query :: String.t()) :: {:ok, [map()]} | {:error, term()}
+
+  @doc "Fetch the flattened tracklist (all media) of a release by MusicBrainz release ID."
+  @callback release_tracks(mbid_release :: String.t()) :: {:ok, [map()]} | {:error, term()}
+
   @doc "Return the configured implementation module."
   @spec impl() :: module()
   def impl,

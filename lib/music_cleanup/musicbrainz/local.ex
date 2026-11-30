@@ -202,4 +202,13 @@ defmodule MusicCleanup.MusicBrainz.Local do
         {:error, {:postgrex, Exception.message(err)}}
     end
   end
+
+  @impl true
+  def search_recording(_query), do: {:error, :unsupported}
+
+  @impl true
+  def search_release(_query), do: {:error, :unsupported}
+
+  @impl true
+  def release_tracks(_mbid_release), do: {:error, :unsupported}
 end

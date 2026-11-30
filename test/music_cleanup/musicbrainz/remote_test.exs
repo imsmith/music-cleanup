@@ -187,4 +187,136 @@ defmodule MusicCleanup.MusicBrainz.RemoteTest do
       assert result.mbid_artist == nil
     end
   end
+
+  describe "parse_recording_search/1" do
+    test "extracts recordings with their releases" do
+      json = %{
+        "recordings" => [
+          %{
+            "id" => "rec-1",
+            "title" => "Comfortably Numb",
+            "length" => 382_000,
+            "artist-credit" => [%{"name" => "Pink Floyd", "joinphrase" => ""}],
+            "releases" => [%{"id" => "rel-1", "title" => "The Wall", "date" => "1979-11-30"}]
+          },
+          %{"id" => "rec-2", "title" => "No Length", "releases" => nil}
+        ]
+      }
+
+      assert [r1, r2] = Remote.parse_recording_search(json)
+
+      assert r1 == %{
+               mbid_recording: "rec-1",
+               title: "Comfortably Numb",
+               artist_credit: "Pink Floyd",
+               length_ms: 382_000,
+               releases: [%{mbid_release: "rel-1", title: "The Wall", date: "1979-11-30"}]
+             }
+
+      assert r2.length_ms == nil
+      assert r2.releases == []
+    end
+
+    test "returns [] for unexpected shape" do
+      assert Remote.parse_recording_search(%{}) == []
+    end
+  end
+
+  describe "parse_release_search/1" do
+    test "extracts releases, summing media track counts" do
+      json = %{
+        "releases" => [
+          %{
+            "id" => "rel-1",
+            "title" => "The Dark Side of the Moon",
+            "date" => "1973-03-01",
+            "country" => "GB",
+            "artist-credit" => [%{"name" => "Pink Floyd", "joinphrase" => ""}],
+            "release-group" => %{"id" => "rg-1"},
+            "media" => [%{"track-count" => 6}, %{"track-count" => 4}]
+          },
+          %{"id" => "rel-2", "title" => "Top Level", "track-count" => 3}
+        ]
+      }
+
+      assert [r1, r2] = Remote.parse_release_search(json)
+
+      assert r1 == %{
+               mbid_release: "rel-1",
+               title: "The Dark Side of the Moon",
+               artist_credit: "Pink Floyd",
+               date: "1973-03-01",
+               country: "GB",
+               track_count: 10,
+               mbid_release_group: "rg-1"
+             }
+
+      assert r2.track_count == 3
+      assert r2.mbid_release_group == nil
+    end
+
+    test "track_count is nil when absent" do
+      assert [%{track_count: nil}] =
+               Remote.parse_release_search(%{"releases" => [%{"id" => "x"}]})
+    end
+  end
+
+  describe "parse_release_tracks/1" do
+    test "flattens media into tracks with disc, number and artist credit" do
+      json = %{
+        "artist-credit" => [%{"name" => "Release Artist", "joinphrase" => ""}],
+        "media" => [
+          %{
+            "position" => 1,
+            "tracks" => [
+              %{
+                "position" => 1,
+                "number" => "A1",
+                "title" => "Speak to Me",
+                "length" => 65_000,
+                "recording" => %{
+                  "id" => "rec-1",
+                  "artist-credit" => [
+                    %{"name" => "Pink", "joinphrase" => " & "},
+                    %{"name" => "Floyd", "joinphrase" => ""}
+                  ]
+                }
+              }
+            ]
+          },
+          %{
+            "position" => 2,
+            "tracks" => [
+              %{
+                "position" => 1,
+                "number" => "1",
+                "title" => "Breathe",
+                "recording" => %{"id" => "rec-2"}
+              }
+            ]
+          }
+        ]
+      }
+
+      assert [t1, t2] = Remote.parse_release_tracks(json)
+
+      assert t1 == %{
+               position: 1,
+               number: "A1",
+               title: "Speak to Me",
+               mbid_recording: "rec-1",
+               length_ms: 65_000,
+               disc: 1,
+               artist_credit: "Pink & Floyd"
+             }
+
+      assert t2.disc == 2
+      assert t2.length_ms == nil
+      assert t2.artist_credit == "Release Artist"
+    end
+
+    test "returns [] for unexpected shape" do
+      assert Remote.parse_release_tracks(%{}) == []
+    end
+  end
 end
