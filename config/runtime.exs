@@ -18,3 +18,7 @@ if db_mode == :local do
     password: System.get_env("MB_DB_PASS", "musicbrainz"),
     pool_size: 5
 end
+
+# AcoustID application key (https://acoustid.org/new-application); required by
+# `mix music.identify`.
+config :music_cleanup, acoustid_api_key: System.get_env("ACOUSTID_API_KEY", "")

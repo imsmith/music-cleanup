@@ -34,15 +34,17 @@ defmodule MusicCleanup.CLI do
 
   alias MusicCleanup.Db.{Migrations, Queries}
 
-  @config_path "data/config.edn"
-  @db_path "data/music_index.db"
+  # Data directory: MUSIC_CLEANUP_DATA, or ./data relative to the cwd.
+  defp data_dir, do: System.get_env("MUSIC_CLEANUP_DATA", "data")
+  defp config_path, do: Path.join(data_dir(), "config.edn")
+  defp db_path, do: Path.join(data_dir(), "music_index.db")
 
   # --- Public entry points ---
 
   @doc "Scan source directory for new audio files."
   def scan do
     {:ok, config} = load_config()
-    {:ok, db} = open_db(@db_path)
+    {:ok, db} = open_db(db_path())
     flags = parse_flags(System.argv())
 
     opts = if flags[:retry_errors], do: [retry_errors: true], else: []
@@ -54,7 +56,7 @@ defmodule MusicCleanup.CLI do
 
   @doc "Print collection statistics."
   def stats do
-    {:ok, db} = open_db(@db_path)
+    {:ok, db} = open_db(db_path())
 
     {:ok, formats} = Queries.count_by_format(db)
     {:ok, statuses} = Queries.count_by_status(db)
@@ -126,7 +128,7 @@ defmodule MusicCleanup.CLI do
       System.halt(1)
     end
 
-    {:ok, db} = open_db(@db_path)
+    {:ok, db} = open_db(db_path())
     {:ok, results} = Queries.search(db, query)
 
     if results == [] do
@@ -164,15 +166,15 @@ defmodule MusicCleanup.CLI do
       :mp3-min-bitrate 192}}
     """
 
-    File.mkdir_p!("data")
-    File.write!(@config_path, edn)
-    IO.puts("\nWrote #{@config_path}")
+    File.mkdir_p!(data_dir())
+    File.write!(config_path(), edn)
+    IO.puts("\nWrote #{config_path()}")
   end
 
   @doc "Manage artist discography: resolve or fetch."
   def discography do
     {:ok, _config} = load_config()
-    {:ok, db} = open_db(@db_path)
+    {:ok, db} = open_db(db_path())
     argv = System.argv()
 
     cond do
@@ -197,7 +199,7 @@ defmodule MusicCleanup.CLI do
   @doc "Fingerprint scanned audio files."
   def fingerprint do
     {:ok, _config} = load_config()
-    {:ok, db} = open_db(@db_path)
+    {:ok, db} = open_db(db_path())
     flags = parse_flags(System.argv())
 
     opts = if flags[:retry_errors], do: [retry_errors: true], else: []
@@ -210,7 +212,7 @@ defmodule MusicCleanup.CLI do
   @doc "Identify fingerprinted files via AcoustID + MusicBrainz."
   def identify do
     {:ok, config} = load_config()
-    {:ok, db} = open_db(@db_path)
+    {:ok, db} = open_db(db_path())
     flags = parse_flags(System.argv())
 
     opts = [
@@ -227,7 +229,7 @@ defmodule MusicCleanup.CLI do
   @doc "Run deduplication on matched files."
   def dedup do
     {:ok, _config} = load_config()
-    {:ok, db} = open_db(@db_path)
+    {:ok, db} = open_db(db_path())
     {:ok, count} = Deduplicator.dedup(db)
 
     IO.puts("Deduplicated #{Progress.format_number(count)} groups.")
@@ -237,7 +239,7 @@ defmodule MusicCleanup.CLI do
   @doc "Tag matched files with clean metadata."
   def tag do
     {:ok, _config} = load_config()
-    {:ok, db} = open_db(@db_path)
+    {:ok, db} = open_db(db_path())
     flags = parse_flags(System.argv())
 
     opts = if flags[:retry_errors], do: [retry_errors: true], else: []
@@ -254,7 +256,7 @@ defmodule MusicCleanup.CLI do
   @doc "Undo tag operations by batch."
   def undo do
     {:ok, _config} = load_config()
-    {:ok, db} = open_db(@db_path)
+    {:ok, db} = open_db(db_path())
     flags = parse_flags(System.argv())
 
     cond do
@@ -309,7 +311,7 @@ defmodule MusicCleanup.CLI do
     Application.put_env(:music_cleanup, MusicCleanup.Review.Endpoint, review_endpoint_env(port))
 
     {:ok, _} =
-      MusicCleanup.Review.Supervisor.start_link(db_path: @db_path, port: port, config: config)
+      MusicCleanup.Review.Supervisor.start_link(db_path: db_path(), port: port, config: config)
 
     IO.puts("Review tool: http://127.0.0.1:#{port}/")
     Process.sleep(:infinity)
@@ -334,7 +336,7 @@ defmodule MusicCleanup.CLI do
   # --- Helpers ---
 
   defp load_config do
-    case ConfigLoader.load(@config_path) do
+    case ConfigLoader.load(config_path()) do
       {:ok, _} = ok ->
         ok
 
