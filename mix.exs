@@ -34,6 +34,7 @@ defmodule MusicCleanup.MixProject do
       {:exqlite, "~> 0.23"},
       {:phoenix, "~> 1.8"},
       {:phoenix_live_view, "~> 1.2"},
+      {:lazy_html, ">= 0.1.0", only: :test},
       {:phoenix_html, "~> 4.4"},
       {:bandit, "~> 1.15"}
     ]

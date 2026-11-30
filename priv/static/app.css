@@ -1,1 +1,6 @@
 body { font-family: sans-serif; margin: 1rem; }
+body { max-width: 60rem; margin: 1rem auto; padding: 0 1rem; }
+table, td { border: 1px solid #999; border-collapse: collapse; padding: 0.25rem 0.5rem; }
+progress { width: 12rem; }
+.error { color: #b00020; }
+.batch { padding: 0.25rem 0; }
