@@ -210,6 +210,9 @@ defmodule MusicCleanup.Db.Migrations do
       "CREATE INDEX IF NOT EXISTS idx_files_duplicate_group_id ON files(duplicate_group_id)",
       "CREATE INDEX IF NOT EXISTS idx_files_clean_date ON files(clean_date)",
       "CREATE INDEX IF NOT EXISTS idx_files_us_release_date ON files(us_release_date)",
+      # Review.Queries.next_artist counts files per artist by raw name.
+      "CREATE INDEX IF NOT EXISTS idx_files_raw_artist ON files(raw_artist)",
+      "CREATE INDEX IF NOT EXISTS idx_files_raw_album_artist ON files(raw_album_artist)",
       "CREATE INDEX IF NOT EXISTS idx_artists_status ON artists(status)",
       "CREATE INDEX IF NOT EXISTS idx_artist_aliases_artist_id ON artist_aliases(artist_id)",
       "CREATE INDEX IF NOT EXISTS idx_artist_candidates_artist_id ON artist_candidates(artist_id)",

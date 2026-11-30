@@ -109,6 +109,16 @@ defmodule MusicCleanup.Db.MigrationsTest do
       assert "mbid_recording" in names and "rank" in names and "selected" in names
     end
 
+    test "indexes the raw artist columns", %{db: db} do
+      {:ok, rows} =
+        Db.query(
+          db,
+          "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_files_raw_%' ORDER BY name"
+        )
+
+      assert rows == [["idx_files_raw_album_artist"], ["idx_files_raw_artist"]]
+    end
+
     test "creates idx_file_candidates_file_id", %{db: db} do
       {:ok, rows} =
         Db.query(db, "SELECT name FROM sqlite_master WHERE type='index' AND name=?", [
