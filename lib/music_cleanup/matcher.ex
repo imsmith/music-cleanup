@@ -7,16 +7,42 @@ defmodule MusicCleanup.Matcher do
   alias MusicCleanup.Db
 
   @query_fingerprinted """
-  SELECT id, fingerprint, fingerprint_duration FROM files
+  SELECT id, fingerprint, fingerprint_duration, raw_track_num, raw_disc_num FROM files
   WHERE status = 'fingerprinted'
   """
+
+  @query_refresh """
+  SELECT id, fingerprint, fingerprint_duration, raw_track_num, raw_disc_num FROM files
+  WHERE status IN ('fingerprinted', 'matched')
+  """
+
+  @default_threshold 0.7
+  @max_candidates 10
+
+  @delete_candidates "DELETE FROM file_candidates WHERE file_id = ? AND source = 'acoustid'"
+
+  @insert_candidate """
+  INSERT INTO file_candidates
+    (file_id, source, mbid_recording, title, artist_credit, score, rank, created_at)
+  VALUES (?1, 'acoustid', ?2, ?3, ?4, ?5, ?6, datetime('now'))
+  """
+
+  @select_first_candidate """
+  UPDATE file_candidates SET selected = 1
+  WHERE file_id = ? AND source = 'acoustid' AND rank = 1
+  """
+
+  @delete_memberships "DELETE FROM album_memberships WHERE file_id = ? AND source = 'musicbrainz'"
 
   @update_matched """
   UPDATE files
   SET clean_artist = ?1, clean_album_artist = ?2, clean_title = ?3,
       mbid_recording = ?4, mbid_release = ?5, mbid_release_group = ?6,
-      us_release_date = ?7, status = 'matched', matched_at = datetime('now')
-  WHERE id = ?8
+      us_release_date = ?7, status = 'matched', matched_at = datetime('now'),
+      clean_album = ?8, clean_year = ?9, clean_date = ?10,
+      clean_track_num = ?11, clean_disc_num = ?12, confidence = ?13,
+      needs_review = ?14, review_notes = ?15
+  WHERE id = ?16
   """
 
   @update_unidentifiable """
@@ -40,16 +66,21 @@ defmodule MusicCleanup.Matcher do
   Unidentifiable files get status='unidentifiable', needs_review=1.
   """
   @spec identify(Exqlite.Sqlite3.db(), keyword()) :: {:ok, non_neg_integer()}
-  def identify(db, _opts \\ []) do
+  def identify(db, opts \\ []) do
+    threshold = Keyword.get(opts, :threshold, @default_threshold)
+    query = if Keyword.get(opts, :refresh, false), do: @query_refresh, else: @query_fingerprinted
+
     acoustid = MusicCleanup.AcoustID.impl()
     musicbrainz = MusicCleanup.MusicBrainz.impl()
     wikidata = MusicCleanup.Wikidata.impl()
 
-    {:ok, rows} = Db.query(db, @query_fingerprinted)
+    {:ok, rows} = Db.query(db, query)
 
     count =
-      Enum.reduce(rows, 0, fn [id, fingerprint, duration], acc ->
-        case identify_file(db, id, fingerprint, duration, acoustid, musicbrainz, wikidata) do
+      Enum.reduce(rows, 0, fn [id, fingerprint, duration, track, disc], acc ->
+        file = %{id: id, track: track, disc: disc, threshold: threshold}
+
+        case identify_file(db, file, fingerprint, duration, acoustid, musicbrainz, wikidata) do
           :ok -> acc + 1
           :unidentifiable -> acc + 1
         end
@@ -58,9 +89,12 @@ defmodule MusicCleanup.Matcher do
     {:ok, count}
   end
 
-  defp identify_file(db, file_id, fingerprint, duration, acoustid, musicbrainz, wikidata) do
+  defp identify_file(db, file, fingerprint, duration, acoustid, musicbrainz, wikidata) do
+    file_id = file.id
+
     with {:ok, results} when results != [] <- acoustid.lookup(fingerprint, duration),
-         %{recordings: [first_recording | _]} <- best_acoustid_result(results),
+         :ok <- persist_candidates(db, file_id, results),
+         %{recordings: [first_recording | _]} = best <- best_acoustid_result(results),
          recording_mbid <- first_recording.mbid,
          {:ok, metadata} <- musicbrainz.recording_metadata(recording_mbid),
          {:ok, releases} when releases != [] <- musicbrainz.recording_releases(recording_mbid) do
@@ -77,9 +111,19 @@ defmodule MusicCleanup.Matcher do
         original.mbid_release,
         original.mbid_release_group,
         us_date,
+        original.release_group_title || original.release_title,
+        extract_year(original.first_release_date),
+        original.first_release_date,
+        file.track,
+        file.disc,
+        best.score,
+        if(best.score < file.threshold, do: 1, else: 0),
+        if(best.score < file.threshold, do: "low_confidence"),
         file_id
       ])
 
+      Db.execute(db, @select_first_candidate, [file_id])
+      Db.execute(db, @delete_memberships, [file_id])
       create_album_memberships(db, file_id, ranked, metadata)
       :ok
     else
@@ -87,6 +131,31 @@ defmodule MusicCleanup.Matcher do
         Db.execute(db, @update_unidentifiable, [file_id])
         :unidentifiable
     end
+  end
+
+  @doc """
+  Replace the file's AcoustID candidates with up to #{@max_candidates} ranked
+  (result, recording) pairs, best score first. Nothing is marked selected here.
+  """
+  @spec persist_candidates(Exqlite.Sqlite3.db(), integer(), [map()]) :: :ok
+  def persist_candidates(db, file_id, results) do
+    Db.execute(db, @delete_candidates, [file_id])
+
+    results
+    |> Enum.sort_by(& &1.score, :desc)
+    |> Enum.flat_map(fn r -> Enum.map(r.recordings, &{r, &1}) end)
+    |> Enum.take(@max_candidates)
+    |> Enum.with_index(1)
+    |> Enum.each(fn {{r, rec}, rank} ->
+      Db.execute(db, @insert_candidate, [
+        file_id,
+        rec.mbid,
+        rec[:title],
+        rec[:artist],
+        r.score,
+        rank
+      ])
+    end)
   end
 
   defp best_acoustid_result(results) do

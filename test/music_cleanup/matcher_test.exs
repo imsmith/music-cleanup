@@ -186,4 +186,49 @@ defmodule MusicCleanup.MatcherTest do
     assert status == "unidentifiable"
     assert needs_review == 1
   end
+
+  defp insert_fingerprinted(db, fingerprint) do
+    Db.execute(db, """
+    INSERT INTO files (path, original_path, format, fingerprint, fingerprint_duration, status, raw_track_num)
+    VALUES ('/music/test.flac', '/music/test.flac', 'flac', '#{fingerprint}', 382, 'fingerprinted', 6)
+    """)
+  end
+
+  test "identify stores confidence and album columns", %{db: db} do
+    insert_fingerprinted(db, "known-fingerprint")
+    {:ok, 1} = Matcher.identify(db)
+
+    {:ok, [[conf, album, year, date, track]]} =
+      Db.query(
+        db,
+        "SELECT confidence, clean_album, clean_year, clean_date, clean_track_num FROM files"
+      )
+
+    assert conf == 0.95 and album == "The Wall" and year == 1979 and date == "1979-11-30"
+    assert track == 6
+  end
+
+  test "identify flags below threshold", %{db: db} do
+    insert_fingerprinted(db, "low-fingerprint")
+    {:ok, 1} = Matcher.identify(db, threshold: 0.7)
+    {:ok, [[1, "low_confidence"]]} = Db.query(db, "SELECT needs_review, review_notes FROM files")
+  end
+
+  test "identify persists ranked candidates capped at 10", %{db: db} do
+    insert_fingerprinted(db, "many-fingerprint")
+    {:ok, 1} = Matcher.identify(db)
+    {:ok, [[10]]} = Db.query(db, "SELECT count(*) FROM file_candidates")
+    {:ok, [[1, 1]]} = Db.query(db, "SELECT rank, selected FROM file_candidates WHERE rank = 1")
+
+    {:ok, [[0]]} =
+      Db.query(db, "SELECT count(*) FROM file_candidates WHERE selected = 1 AND rank > 1")
+  end
+
+  test "identify --refresh replaces candidates instead of appending", %{db: db} do
+    insert_fingerprinted(db, "many-fingerprint")
+    {:ok, 1} = Matcher.identify(db)
+    {:ok, 1} = Matcher.identify(db, refresh: true)
+    {:ok, [[10]]} = Db.query(db, "SELECT count(*) FROM file_candidates")
+    {:ok, [[2]]} = Db.query(db, "SELECT count(*) FROM album_memberships")
+  end
 end

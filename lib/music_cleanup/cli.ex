@@ -193,11 +193,15 @@ defmodule MusicCleanup.CLI do
 
   @doc "Identify fingerprinted files via AcoustID + MusicBrainz."
   def identify do
-    {:ok, _config} = load_config()
+    {:ok, config} = load_config()
     {:ok, db} = open_db(@db_path)
     flags = parse_flags(System.argv())
 
-    opts = if flags[:retry_errors], do: [retry_errors: true], else: []
+    opts = [
+      refresh: flags[:refresh],
+      threshold: config.behavior[:review_confidence_threshold] || 0.7
+    ]
+
     {:ok, count} = Matcher.identify(db, opts)
 
     IO.puts("\nIdentified #{Progress.format_number(count)} files.")
@@ -309,6 +313,7 @@ defmodule MusicCleanup.CLI do
   defp parse_flags(argv) do
     %{
       retry_errors: "--retry-errors" in argv,
+      refresh: "--refresh" in argv,
       last: "--last" in argv,
       all: "--all" in argv
     }
