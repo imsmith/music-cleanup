@@ -100,4 +100,55 @@ defmodule MusicCleanup.Db.MigrationsTest do
       assert :ok = Migrations.run(db)
     end
   end
+
+  describe "review tool schema" do
+    test "creates file_candidates with expected columns", %{db: db} do
+      {:ok, rows} = Db.query(db, "PRAGMA table_info(file_candidates)")
+      names = Enum.map(rows, fn [_, name | _] -> name end)
+
+      assert "mbid_recording" in names and "rank" in names and "selected" in names
+    end
+
+    test "creates idx_file_candidates_file_id", %{db: db} do
+      {:ok, rows} =
+        Db.query(db, "SELECT name FROM sqlite_master WHERE type='index' AND name=?", [
+          "idx_file_candidates_file_id"
+        ])
+
+      assert rows == [["idx_file_candidates_file_id"]]
+    end
+
+    test "adds table_name and row_id to changelog, idempotently", %{db: db} do
+      :ok = Migrations.run(db)
+      {:ok, rows} = Db.query(db, "PRAGMA table_info(changelog)")
+      names = Enum.map(rows, fn [_, name | _] -> name end)
+
+      assert "table_name" in names and "row_id" in names
+    end
+
+    test "upgrades a pre-existing changelog that lacks the new columns" do
+      {:ok, db} = Db.open(":memory:")
+      on_exit(fn -> Db.close(db) end)
+
+      :ok =
+        Db.execute(db, """
+        CREATE TABLE changelog (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          batch_id TEXT NOT NULL,
+          file_id INTEGER,
+          action TEXT,
+          field TEXT,
+          old_value TEXT,
+          new_value TEXT,
+          timestamp TEXT
+        )
+        """)
+
+      :ok = Migrations.run(db)
+      {:ok, rows} = Db.query(db, "PRAGMA table_info(changelog)")
+      names = Enum.map(rows, fn [_, name | _] -> name end)
+
+      assert "table_name" in names and "row_id" in names
+    end
+  end
 end

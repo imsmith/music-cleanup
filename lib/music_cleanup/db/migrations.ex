@@ -10,14 +10,33 @@ defmodule MusicCleanup.Db.Migrations do
   def run(db) do
     Db.execute(db, "PRAGMA foreign_keys = ON")
 
-    tables()
-    |> Enum.concat(indexes())
-    |> Enum.reduce_while(:ok, fn sql, :ok ->
-      case Db.execute(db, sql) do
-        :ok -> {:cont, :ok}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
+    with :ok <-
+           tables()
+           |> Enum.concat(indexes())
+           |> Enum.reduce_while(:ok, fn sql, :ok ->
+             case Db.execute(db, sql) do
+               :ok -> {:cont, :ok}
+               {:error, _} = err -> {:halt, err}
+             end
+           end),
+         :ok <- add_column_if_missing(db, "changelog", "table_name", "TEXT") do
+      add_column_if_missing(db, "changelog", "row_id", "INTEGER")
+    end
+  end
+
+  # SQLite has no ADD COLUMN IF NOT EXISTS, so check PRAGMA table_info first.
+  defp add_column_if_missing(db, table, column, type) do
+    case Db.query(db, "PRAGMA table_info(#{table})") do
+      {:ok, rows} ->
+        if Enum.any?(rows, fn [_cid, name | _] -> name == column end) do
+          :ok
+        else
+          Db.execute(db, "ALTER TABLE #{table} ADD COLUMN #{column} #{type}")
+        end
+
+      {:error, _} = err ->
+        err
+    end
   end
 
   defp tables do
@@ -159,6 +178,24 @@ defmodule MusicCleanup.Db.Migrations do
         new_value TEXT,
         timestamp TEXT
       )
+      """,
+      """
+      CREATE TABLE IF NOT EXISTS file_candidates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        file_id INTEGER REFERENCES files(id),
+        source TEXT,
+        mbid_recording TEXT,
+        mbid_release TEXT,
+        mbid_release_group TEXT,
+        title TEXT,
+        artist_credit TEXT,
+        release_title TEXT,
+        release_date TEXT,
+        score REAL,
+        rank INTEGER,
+        selected BOOLEAN DEFAULT 0,
+        created_at TEXT
+      )
       """
     ]
   end
@@ -182,7 +219,8 @@ defmodule MusicCleanup.Db.Migrations do
       "CREATE INDEX IF NOT EXISTS idx_album_memberships_file_id ON album_memberships(file_id)",
       "CREATE INDEX IF NOT EXISTS idx_album_memberships_album ON album_memberships(album_artist, album_name)",
       "CREATE INDEX IF NOT EXISTS idx_album_memberships_album_type ON album_memberships(album_type)",
-      "CREATE INDEX IF NOT EXISTS idx_changelog_batch_id ON changelog(batch_id)"
+      "CREATE INDEX IF NOT EXISTS idx_changelog_batch_id ON changelog(batch_id)",
+      "CREATE INDEX IF NOT EXISTS idx_file_candidates_file_id ON file_candidates(file_id)"
     ]
   end
 end
