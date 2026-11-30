@@ -4,9 +4,11 @@ defmodule MusicCleanup.Review.DuplicatesLive do
   (`1`-`9`), skip (`n`), undo (`z`), home (`Esc`).
   """
   use Phoenix.LiveView
+  @behaviour MusicCleanup.Review.Live.Keys
 
   alias MusicCleanup.Deduplicator
   alias MusicCleanup.Review.{Queries, Store}
+  alias MusicCleanup.Review.Live.Keys
 
   @impl true
   def mount(_params, _session, socket) do
@@ -22,32 +24,35 @@ defmodule MusicCleanup.Review.DuplicatesLive do
   def handle_info({:review_changed, _counts}, socket), do: {:noreply, assign_counts(socket)}
 
   @impl true
-  def handle_event("key", %{"key" => "Escape"}, socket),
-    do: {:noreply, push_navigate(socket, to: "/")}
-
-  def handle_event("key", %{"key" => "n"}, %{assigns: %{group: g}} = socket) when g != nil,
-    do: {:noreply, load_group(socket, g.id)}
-
-  def handle_event("key", %{"key" => "z"}, socket) do
-    case Store.undo_last() do
-      {:ok, _} -> {:noreply, reload_after_undo(socket)}
-      {:error, reason} -> {:noreply, put_flash(socket, :error, "Cannot undo: #{inspect(reason)}")}
+  def handle_event("key", params, socket) do
+    case Keys.handle_common_key(params, socket) do
+      {:handled, socket} -> {:noreply, socket}
+      :unhandled -> {:noreply, key(params["key"], socket)}
     end
   end
 
-  def handle_event("key", %{"key" => "a"}, %{assigns: %{group: g}} = socket) when g != nil,
-    do: {:noreply, apply_ops(socket, [confirm_op(g)])}
+  @impl Keys
+  def item(socket), do: socket.assigns.group && socket.assigns.group.id
 
-  def handle_event("key", %{"key" => k}, %{assigns: %{group: g}} = socket)
-      when g != nil and k in ~w(1 2 3 4 5 6 7 8 9) do
+  @impl Keys
+  def next(socket), do: load_group(socket, socket.assigns.group.id)
+
+  @impl Keys
+  def after_undo(socket), do: reload_after_undo(socket)
+
+  defp key(_k, %{assigns: %{group: nil}} = socket), do: socket
+
+  defp key("a", %{assigns: %{group: g}} = socket), do: apply_ops(socket, [confirm_op(g)])
+
+  defp key(k, %{assigns: %{group: g}} = socket) when k in ~w(1 2 3 4 5 6 7 8 9) do
     case Enum.at(g.files, String.to_integer(k) - 1) do
-      nil -> {:noreply, socket}
-      %{id: id} when id == g.primary_file_id -> {:noreply, apply_ops(socket, [confirm_op(g)])}
-      file -> {:noreply, choose(socket, g, file.id)}
+      nil -> socket
+      %{id: id} when id == g.primary_file_id -> apply_ops(socket, [confirm_op(g)])
+      file -> choose(socket, g, file.id)
     end
   end
 
-  def handle_event("key", _, socket), do: {:noreply, socket}
+  defp key(_k, socket), do: socket
 
   defp confirm_op(g), do: {:update, "duplicate_groups", g.id, %{resolved: 1}}
 
@@ -103,7 +108,7 @@ defmodule MusicCleanup.Review.DuplicatesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div id="duplicates" phx-hook="Keys">
+    <div id="duplicates" phx-hook="Keys" data-item={@group && @group.id}>
       <h1>Duplicates</h1>
       <p :if={msg = Phoenix.Flash.get(@flash, :error)} class="error">{msg}</p>
       <% {remaining, total} = @counts %>

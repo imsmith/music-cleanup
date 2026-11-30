@@ -121,4 +121,16 @@ defmodule MusicCleanup.Review.DuplicatesLiveTest do
     assert next.(g3) == g1
     assert next.(9999) == g1
   end
+
+  test "a key for a stale item is ignored", %{conn: conn} do
+    {gid, _, _} = group(1)
+    {:ok, view, _} = live(conn, "/duplicates")
+    assert has_element?(view, ~s(#duplicates[data-item="#{gid}"]))
+
+    render_hook(view, "key", %{"key" => "a", "item" => "#{gid + 1}"})
+    assert q("SELECT resolved FROM duplicate_groups WHERE id = #{gid}") == [[0]]
+
+    render_hook(view, "key", %{"key" => "a", "item" => "#{gid}"})
+    assert q("SELECT resolved FROM duplicate_groups WHERE id = #{gid}") == [[1]]
+  end
 end

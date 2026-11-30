@@ -166,4 +166,26 @@ defmodule MusicCleanup.Review.GroupsLiveTest do
     assert has_element?(view, "#files tr", "01 speak.mp3")
     refute has_element?(view, "#files tr", "02 breathe.mp3")
   end
+
+  test "a key for a stale directory is ignored", %{conn: conn} do
+    before = rows()
+    {:ok, view, _} = live(conn, "/groups")
+    assert has_element?(view, ~s(#groups[data-item="/mnt/u/dsotm"]))
+
+    render_hook(view, "key", %{"key" => "u", "item" => "/mnt/u/other"})
+    assert rows() == before
+
+    render_hook(view, "key", %{"key" => "u", "item" => "/mnt/u/dsotm"})
+    assert Enum.all?(rows(), &match?([_, _, _, "unidentifiable", 0, "review:dismissed", _], &1))
+  end
+
+  test "digit picks the k-th release result", %{conn: conn, ids: [a | _]} do
+    {:ok, view, _} = live(conn, "/groups")
+    eventually(fn -> has_element?(view, ~s(#releases li[phx-value-mbid="rel-dsotm"])) end)
+    render_hook(view, "key", %{"key" => "2"})
+    refute has_element?(view, "#mapping")
+    render_hook(view, "key", %{"key" => "1"})
+    eventually(fn -> has_element?(view, "#mapping") end)
+    assert has_element?(view, ~s(#mapping select[name="track[#{a}]"] option[selected][value="0"]))
+  end
 end

@@ -4,8 +4,10 @@ defmodule MusicCleanup.Review.ArtistsLive do
   an MBID by hand (`m`), skip (`x`), next (`n`), undo (`z`), home (`Esc`).
   """
   use Phoenix.LiveView
+  @behaviour MusicCleanup.Review.Live.Keys
 
   alias MusicCleanup.Review.{Queries, Search, Store}
+  alias MusicCleanup.Review.Live.Keys
 
   @impl true
   def mount(_params, _session, socket) do
@@ -68,37 +70,37 @@ defmodule MusicCleanup.Review.ArtistsLive do
     end
   end
 
-  def handle_event("key", %{"key" => "Escape"}, socket),
-    do: {:noreply, push_navigate(socket, to: "/")}
-
-  def handle_event("key", %{"key" => "n"}, %{assigns: %{artist: a}} = socket) when a != nil,
-    do: {:noreply, load_artist(socket, a.id)}
-
-  def handle_event("key", %{"key" => "z"}, socket) do
-    case Store.undo_last() do
-      {:ok, _} -> {:noreply, reload_after_undo(socket)}
-      {:error, reason} -> {:noreply, put_flash(socket, :error, "Cannot undo: #{inspect(reason)}")}
+  def handle_event("key", params, socket) do
+    case Keys.handle_common_key(params, socket) do
+      {:handled, socket} -> {:noreply, socket}
+      :unhandled -> {:noreply, key(params["key"], socket)}
     end
   end
 
-  def handle_event("key", %{"key" => "x"}, %{assigns: %{artist: a}} = socket) when a != nil,
-    do: {:noreply, apply_ops(socket, [{:update, "artists", a.id, %{status: "skipped"}}])}
+  @impl Keys
+  def item(socket), do: socket.assigns.artist && socket.assigns.artist.id
 
-  def handle_event("key", %{"key" => "/"}, socket),
-    do: {:noreply, assign(socket, focus_search: true)}
+  @impl Keys
+  def next(socket), do: load_artist(socket, socket.assigns.artist.id)
 
-  def handle_event("key", %{"key" => "m"}, socket),
-    do: {:noreply, assign(socket, manual: !socket.assigns.manual)}
+  @impl Keys
+  def after_undo(socket), do: reload_after_undo(socket)
 
-  def handle_event("key", %{"key" => k}, %{assigns: %{artist: a}} = socket)
-      when a != nil and k in ~w(1 2 3 4 5 6 7 8 9) do
+  defp key("m", socket), do: assign(socket, manual: !socket.assigns.manual)
+
+  defp key(_k, %{assigns: %{artist: nil}} = socket), do: socket
+
+  defp key("x", %{assigns: %{artist: a}} = socket),
+    do: apply_ops(socket, [{:update, "artists", a.id, %{status: "skipped"}}])
+
+  defp key(k, socket) when k in ~w(1 2 3 4 5 6 7 8 9) do
     case Enum.at(entries(socket.assigns), String.to_integer(k) - 1) do
-      nil -> {:noreply, socket}
-      e -> {:noreply, pick(socket, e)}
+      nil -> socket
+      e -> pick(socket, e)
     end
   end
 
-  def handle_event("key", _, socket), do: {:noreply, socket}
+  defp key(_k, socket), do: socket
 
   # What the digit keys address: live results when present, else candidates.
   defp entries(%{results: [], artist: a}), do: Enum.map(a.candidates, &entry(&1, a))
@@ -181,7 +183,7 @@ defmodule MusicCleanup.Review.ArtistsLive do
   end
 
   defp reset_search(socket),
-    do: assign(socket, query: "", results: [], focus_search: false, manual: false)
+    do: assign(socket, query: "", results: [], manual: false)
 
   defp assign_counts(socket), do: assign(socket, counts: Store.counts().artists)
 
@@ -203,7 +205,7 @@ defmodule MusicCleanup.Review.ArtistsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div id="artists" phx-hook="Keys">
+    <div id="artists" phx-hook="Keys" data-item={@artist && @artist.id}>
       <h1>Artists</h1>
       <p :if={msg = Phoenix.Flash.get(@flash, :error)} class="error">{msg}</p>
       <% {remaining, total} = @counts %>
@@ -224,7 +226,7 @@ defmodule MusicCleanup.Review.ArtistsLive do
             phx-debounce="500"
             placeholder="Search MusicBrainz"
             autocomplete="off"
-            autofocus={unresolvable or @focus_search}
+            autofocus={unresolvable}
           />
         </form>
         <.entry_list id="search-results" items={Enum.map(@results, &entry(&1, @artist))} />

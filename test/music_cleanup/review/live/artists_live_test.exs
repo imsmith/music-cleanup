@@ -176,4 +176,16 @@ defmodule MusicCleanup.Review.ArtistsLiveTest do
     assert [[2]] = q("SELECT COUNT(*) FROM artist_candidates")
     assert [[@mbid2]] = q("SELECT mbid_artist FROM artist_candidates WHERE selected = 1")
   end
+
+  test "a key for a stale item is ignored", %{conn: conn} do
+    id = boston()
+    {:ok, view, _} = live(conn, "/artists")
+    assert has_element?(view, ~s(#artists[data-item="#{id}"]))
+
+    render_hook(view, "key", %{"key" => "x", "item" => "#{id + 1}"})
+    assert [["pending"]] = q("SELECT status FROM artists WHERE id = #{id}")
+
+    render_hook(view, "key", %{"key" => "x", "item" => "#{id}"})
+    assert [["skipped"]] = q("SELECT status FROM artists WHERE id = #{id}")
+  end
 end

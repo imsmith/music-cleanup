@@ -6,9 +6,11 @@ defmodule MusicCleanup.Review.GroupsLive do
   `Esc` home.
   """
   use Phoenix.LiveView
+  @behaviour MusicCleanup.Review.Live.Keys
 
   alias MusicCleanup.Matcher
   alias MusicCleanup.Review.{Apply, Queries, Search, Store, TrackMap}
+  alias MusicCleanup.Review.Live.Keys
 
   @impl true
   def mount(_params, _session, socket) do
@@ -63,8 +65,7 @@ defmodule MusicCleanup.Review.GroupsLive do
         {:noreply, socket}
 
       r ->
-        Search.start(:tracks, mbid, self())
-        {:noreply, assign(socket, release: r, tracks: [], mapping: %{})}
+        {:noreply, pick_release(socket, r)}
     end
   end
 
@@ -73,21 +74,48 @@ defmodule MusicCleanup.Review.GroupsLive do
   def handle_event("apply", params, socket),
     do: {:noreply, socket |> remap(params) |> apply_group()}
 
-  def handle_event("key", %{"key" => "Escape"}, socket),
-    do: {:noreply, push_navigate(socket, to: "/")}
-
-  def handle_event("key", %{"key" => "z"}, socket), do: {:noreply, undo(socket)}
-
-  def handle_event("key", %{"key" => key}, %{assigns: %{group: g}} = socket) when g != nil do
-    case key do
-      "Enter" -> {:noreply, apply_group(socket)}
-      "u" -> {:noreply, dismiss(socket)}
-      "n" -> {:noreply, load_group(socket, cursor(g))}
-      _ -> {:noreply, socket}
+  def handle_event("key", params, socket) do
+    case Keys.handle_common_key(params, socket) do
+      {:handled, socket} -> {:noreply, socket}
+      :unhandled -> {:noreply, key(params["key"], socket)}
     end
   end
 
-  def handle_event("key", _, socket), do: {:noreply, socket}
+  @impl Keys
+  def item(socket), do: socket.assigns.group && socket.assigns.group.dir
+
+  @impl Keys
+  def next(socket), do: load_group(socket, cursor(socket.assigns.group))
+
+  @impl Keys
+  def after_undo(socket) do
+    g = socket.assigns.group
+    dir = socket.assigns.last_dir || (g && g.dir)
+
+    case dir && Store.read(&Queries.load_dir(&1, dir)) do
+      %{} = g -> show(socket, g)
+      _ -> load_group(socket, nil)
+    end
+  end
+
+  defp key(_k, %{assigns: %{group: nil}} = socket), do: socket
+  defp key("Enter", socket), do: apply_group(socket)
+  defp key("u", socket), do: dismiss(socket)
+
+  # Digits pick the k-th release search result while there are any.
+  defp key(k, %{assigns: %{releases: [_ | _] = rs}} = socket) when k in ~w(1 2 3 4 5 6 7 8 9) do
+    case Enum.at(rs, String.to_integer(k) - 1) do
+      nil -> socket
+      r -> pick_release(socket, r)
+    end
+  end
+
+  defp key(_k, socket), do: socket
+
+  defp pick_release(socket, r) do
+    Search.start(:tracks, r.mbid_release, self())
+    assign(socket, release: r, tracks: [], mapping: %{})
+  end
 
   defp search(socket, q) do
     if String.length(String.trim(q)) < 3 do
@@ -197,22 +225,6 @@ defmodule MusicCleanup.Review.GroupsLive do
     end
   end
 
-  defp undo(socket) do
-    case Store.undo_last() do
-      {:ok, _} ->
-        g = socket.assigns.group
-        dir = socket.assigns.last_dir || (g && g.dir)
-
-        case dir && Store.read(&Queries.load_dir(&1, dir)) do
-          %{} = g -> show(socket, g)
-          _ -> load_group(socket, nil)
-        end
-
-      {:error, reason} ->
-        put_flash(socket, :error, "Cannot undo: #{inspect(reason)}")
-    end
-  end
-
   # The cursor is the group as shown, so a partial apply does not move it.
   defp cursor(g), do: {g.dir, length(g.files)}
 
@@ -261,7 +273,7 @@ defmodule MusicCleanup.Review.GroupsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div id="groups" phx-hook="Keys">
+    <div id="groups" phx-hook="Keys" data-item={@group && @group.dir}>
       <h1>Groups</h1>
       <p :if={msg = Phoenix.Flash.get(@flash, :error)} class="error">{msg}</p>
       <% {remaining, total} = @counts %>
@@ -303,7 +315,12 @@ defmodule MusicCleanup.Review.GroupsLive do
               />
             </form>
             <ol id="releases">
-              <li :for={r <- @releases} phx-click="pick_release" phx-value-mbid={r.mbid_release}>
+              <li
+                :for={{r, i} <- Enum.with_index(@releases, 1)}
+                phx-click="pick_release"
+                phx-value-mbid={r.mbid_release}
+              >
+                <kbd :if={i <= 9}>{i}</kbd>
                 {r.title} · {r.artist_credit} · {r.date} · {r.country} ·
                 <span class={r.track_count == MapSet.size(@selected) && "match"}>
                   {r.track_count} tracks
@@ -340,7 +357,7 @@ defmodule MusicCleanup.Review.GroupsLive do
             </form>
           </section>
         </div>
-        <p>Enter apply · u unidentifiable · n next · z undo · Esc home</p>
+        <p>1-9 pick release · Enter apply · u unidentifiable · n next · z undo · Esc home</p>
       <% else %>
         <p>Queue empty</p>
         <a href="/">Home</a>

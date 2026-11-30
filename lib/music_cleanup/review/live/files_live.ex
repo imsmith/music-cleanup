@@ -7,8 +7,10 @@ defmodule MusicCleanup.Review.FilesLive do
   Every decision is one `Store.label/1` batch, so one `z` reverts it.
   """
   use Phoenix.LiveView
+  @behaviour MusicCleanup.Review.Live.Keys
 
   alias MusicCleanup.Review.{Apply, Queries, Search, Store}
+  alias MusicCleanup.Review.Live.Keys
 
   @impl true
   def mount(_params, _session, socket) do
@@ -81,38 +83,41 @@ defmodule MusicCleanup.Review.FilesLive do
     do:
       {:noreply, edit_membership(socket, {:delete, "album_memberships", String.to_integer(mid)})}
 
-  def handle_event("key", %{"key" => "Escape"}, socket),
-    do: {:noreply, push_navigate(socket, to: "/")}
+  def handle_event("key", params, socket) do
+    case Keys.handle_common_key(params, socket) do
+      {:handled, socket} -> {:noreply, socket}
+      :unhandled -> {:noreply, key(params["key"], socket)}
+    end
+  end
 
-  def handle_event("key", %{"key" => "z"}, socket), do: {:noreply, undo(socket)}
+  @impl Keys
+  def item(socket), do: socket.assigns.file && socket.assigns.file.id
 
-  def handle_event("key", %{"key" => "/"}, socket),
-    do: {:noreply, assign(socket, focus_search: true)}
+  @impl Keys
+  def next(socket), do: load_file(socket, socket.assigns.file.id)
 
-  def handle_event("key", %{"key" => "m"}, socket),
-    do: {:noreply, assign(socket, show_manual: !socket.assigns.show_manual)}
+  @impl Keys
+  def after_undo(socket), do: reload_after_undo(socket)
 
-  def handle_event("key", %{"key" => k}, %{assigns: %{file: f}} = socket)
-      when f != nil and k in ["s", "n"],
-      do: {:noreply, load_file(socket, f.id)}
+  defp key("m", socket), do: assign(socket, show_manual: !socket.assigns.show_manual)
 
-  def handle_event("key", %{"key" => "a"}, %{assigns: %{file: f}} = socket) when f != nil,
+  defp key(_k, %{assigns: %{file: nil}} = socket), do: socket
+
+  defp key("s", socket), do: next(socket)
+
+  defp key("a", %{assigns: %{file: f}} = socket),
     do:
-      {:noreply,
-       decide(socket, [
-         {:update, "files", f.id, %{needs_review: 0, review_notes: "review:accept"}}
-       ])}
+      decide(socket, [{:update, "files", f.id, %{needs_review: 0, review_notes: "review:accept"}}])
 
-  def handle_event("key", %{"key" => "u"}, %{assigns: %{file: f}} = socket) when f != nil do
+  defp key("u", %{assigns: %{file: f}} = socket) do
     op =
       {:update, "files", f.id,
        %{status: "unidentifiable", needs_review: 0, review_notes: "review:dismissed"}}
 
-    {:noreply, decide(socket, [op])}
+    decide(socket, [op])
   end
 
-  def handle_event("key", %{"key" => k}, %{assigns: %{file: f}} = socket)
-      when f != nil and k in ~w(1 2 3 4 5 6 7 8 9) do
+  defp key(k, %{assigns: %{file: f}} = socket) when k in ~w(1 2 3 4 5 6 7 8 9) do
     i = String.to_integer(k) - 1
 
     picked =
@@ -135,14 +140,14 @@ defmodule MusicCleanup.Review.FilesLive do
       end
 
     case picked do
-      nil -> {:noreply, socket}
-      {:ok, identity} -> {:noreply, apply_identity(socket, identity)}
-      {:error, r} when is_binary(r) -> {:noreply, put_flash(socket, :error, r)}
-      {:error, r} -> {:noreply, put_flash(socket, :error, inspect(r))}
+      nil -> socket
+      {:ok, identity} -> apply_identity(socket, identity)
+      {:error, r} when is_binary(r) -> put_flash(socket, :error, r)
+      {:error, r} -> put_flash(socket, :error, inspect(r))
     end
   end
 
-  def handle_event("key", _, socket), do: {:noreply, socket}
+  defp key(_k, socket), do: socket
 
   defp apply_identity(%{assigns: %{file: f}} = socket, identity),
     do: decide(socket, Apply.identity_ops(f, identity))
@@ -167,13 +172,6 @@ defmodule MusicCleanup.Review.FilesLive do
 
   defp edit_membership(socket, _op), do: socket
 
-  defp undo(socket) do
-    case Store.undo_last() do
-      {:ok, _} -> reload_after_undo(socket)
-      {:error, reason} -> put_flash(socket, :error, "Cannot undo: #{inspect(reason)}")
-    end
-  end
-
   defp reload_after_undo(%{assigns: %{last_id: id}} = socket) do
     case id && Store.read(&Queries.load_review_file(&1, id)) do
       %{} = f -> socket |> reset_search() |> assign(file: f) |> assign_counts()
@@ -195,7 +193,7 @@ defmodule MusicCleanup.Review.FilesLive do
   end
 
   defp reset_search(socket),
-    do: assign(socket, query: "", results: [], focus_search: false, show_manual: false)
+    do: assign(socket, query: "", results: [], show_manual: false)
 
   defp assign_counts(socket), do: assign(socket, counts: Store.counts().files)
 
@@ -233,7 +231,7 @@ defmodule MusicCleanup.Review.FilesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div id="files" phx-hook="Keys">
+    <div id="files" phx-hook="Keys" data-item={@file && @file.id}>
       <h1>Files</h1>
       <p :if={msg = Phoenix.Flash.get(@flash, :error)} class="error">{msg}</p>
       <% {remaining, total} = @counts %>
@@ -299,7 +297,6 @@ defmodule MusicCleanup.Review.FilesLive do
                 phx-debounce="500"
                 placeholder="Search recordings"
                 autocomplete="off"
-                autofocus={@focus_search}
               />
             </form>
             <ol id="search-results">

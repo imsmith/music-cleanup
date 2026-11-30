@@ -253,4 +253,16 @@ defmodule MusicCleanup.Review.FilesLiveTest do
     render_hook(view, "key", %{"key" => "Escape"})
     assert_redirect(view, "/")
   end
+
+  test "a key for a stale item is ignored; the current item's key applies", %{conn: conn} do
+    id = seed()
+    {:ok, view, _} = live(conn, "/files")
+    assert has_element?(view, ~s(#files[data-item="#{id}"]))
+
+    render_hook(view, "key", %{"key" => "a", "item" => "#{id + 1}"})
+    assert [[_, _, _, _, _, _, 1, "low_confidence", nil]] = clean(id)
+
+    render_hook(view, "key", %{"key" => "a", "item" => "#{id}"})
+    assert [[_, _, _, _, _, _, 0, "review:accept", nil]] = clean(id)
+  end
 end

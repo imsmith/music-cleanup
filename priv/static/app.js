@@ -9,8 +9,22 @@
       mounted: function () {
         var self = this;
         this.handler = function (e) {
-          if (typing(e.target)) return;
-          self.pushEvent("key", { key: e.key });
+          if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (typing(e.target)) {
+            // Escape leaves the text field so the hotkeys work again.
+            if (e.key === "Escape") document.activeElement.blur();
+            return;
+          }
+          if (e.key === "/") {
+            var q = document.querySelector("input[name=q]");
+            if (q) q.focus();
+            e.preventDefault();
+            return;
+          }
+          // data-item is the item on screen now; the server drops stale keys.
+          var payload = { key: e.key };
+          if (self.el.dataset.item !== undefined) payload.item = self.el.dataset.item;
+          self.pushEvent("key", payload);
         };
         window.addEventListener("keydown", this.handler);
       },
