@@ -67,6 +67,19 @@ defmodule MusicCleanup.Review.StoreTest do
     assert %{groups: {1, 1}, files: {2, 2}} = Store.counts(s)
   end
 
+  test "counts exclude a dismissed unidentifiable file from files and groups", %{store: s} do
+    insert_file(s, status: "unidentifiable", needs_review: 1, original_path: "/a/1.mp3")
+
+    insert_file(s,
+      status: "unidentifiable",
+      needs_review: 0,
+      review_notes: "review:dismissed",
+      original_path: "/c/1.mp3"
+    )
+
+    assert %{groups: {1, 1}, files: {1, 2}} = Store.counts(s)
+  end
+
   test "label rolls back entirely when a later op fails", %{store: s} do
     file_id = insert_file(s, needs_review: 1)
 

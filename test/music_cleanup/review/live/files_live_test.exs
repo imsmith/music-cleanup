@@ -76,7 +76,7 @@ defmodule MusicCleanup.Review.FilesLiveTest do
   defp memberships,
     do:
       q(
-        "SELECT album_name, album_year, is_original, needs_review, source FROM album_memberships ORDER BY id"
+        "SELECT id, album_name, album_year, is_original, needs_review, source FROM album_memberships ORDER BY id"
       )
 
   defp selected, do: q("SELECT mbid_recording, selected FROM file_candidates ORDER BY rank")
@@ -127,7 +127,7 @@ defmodule MusicCleanup.Review.FilesLiveTest do
              ]
            ] = clean(id)
 
-    assert memberships() == [["The Wall", 1979, 1, 0, "review"]]
+    assert [[_, "The Wall", 1979, 1, 0, "review"]] = memberships()
     assert selected() == [["rec-comfortably-numb", 1], ["rec-gone", 0]]
     assert render(view) =~ "Queue empty"
 
@@ -146,13 +146,27 @@ defmodule MusicCleanup.Review.FilesLiveTest do
     assert {clean(id), memberships(), selected()} == before
   end
 
-  test "u dismisses as unidentifiable", %{conn: conn} do
-    id = seed()
+  test "u dismisses as unidentifiable and advances", %{conn: conn} do
+    id = seed("rec-comfortably-numb", 1, 0.2)
+    seed("rec-comfortably-numb", 2, 0.6)
     {:ok, view, _} = live(conn, "/files")
     render_hook(view, "key", %{"key" => "u"})
 
     assert [["unidentifiable", 0, "review:dismissed"]] =
              q("SELECT status, needs_review, review_notes FROM files WHERE id = #{id}")
+
+    assert has_element?(view, "h2", "/m/2.flac")
+    render_hook(view, "key", %{"key" => "u"})
+    assert render(view) =~ "Queue empty"
+  end
+
+  test "digit on a candidate without a recording id flashes", %{conn: conn} do
+    id = seed("rec-gone")
+    exec("UPDATE file_candidates SET mbid_recording = NULL WHERE rank = 1", [])
+    before = clean(id)
+    {:ok, view, _} = live(conn, "/files")
+    assert render_hook(view, "key", %{"key" => "1"}) =~ "candidate has no recording id"
+    assert clean(id) == before
   end
 
   test "s skips to the next file without writing", %{conn: conn} do
@@ -189,7 +203,7 @@ defmodule MusicCleanup.Review.FilesLiveTest do
     |> element(~s(button[phx-click=remove_membership][phx-value-id="#{mid}"]))
     |> render_click()
 
-    assert [["Wal", 1980, 1, 0, "musicbrainz"]] = memberships()
+    assert [[_, "Wal", 1980, 1, 0, "musicbrainz"]] = memberships()
     refute has_element?(view, "#memberships li", "Echoes")
   end
 
@@ -225,7 +239,7 @@ defmodule MusicCleanup.Review.FilesLiveTest do
     |> render_submit()
 
     assert [["Numb", "PF", "Wall", 1979, nil, "matched", 0, "review:manual", nil]] = clean(id)
-    assert [["Wall", 1979, 1, 0, "review"]] = memberships()
+    assert [[_, "Wall", 1979, 1, 0, "review"]] = memberships()
 
     assert [[2]] = q("SELECT clean_disc_num FROM files WHERE id = #{id}")
 

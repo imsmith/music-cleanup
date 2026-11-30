@@ -166,10 +166,20 @@ defmodule MusicCleanup.Review.Queries do
     end
   end
 
-  @review_open "(needs_review = 1 OR status = 'unidentifiable')"
+  @review_open """
+  (needs_review = 1 OR (status = 'unidentifiable'
+    AND (review_notes IS NULL OR review_notes NOT LIKE 'review:%')))
+  """
 
   @doc """
-  Next file needing review (`needs_review = 1` or `unidentifiable`) in
+  SQL predicate for files still in the review queue: flagged, or
+  unidentifiable with no human (`review:`) decision yet. Shared by the Files
+  and Groups queues and `Store.counts/0`.
+  """
+  def review_open_sql, do: @review_open
+
+  @doc """
+  Next file in the review queue (see `review_open_sql/0`) in
   `confidence ASC NULLS LAST, id ASC` order after `after_id` (even if that file
   no longer needs review), wrapping to the first. `nil` when none remain.
   """
@@ -233,7 +243,7 @@ defmodule MusicCleanup.Review.Queries do
             rows(
               db,
               ~w(id rank source title artist_credit release_title release_date score mbid_recording selected)a,
-              "file_candidates WHERE file_id = ? ORDER BY rank ASC, id ASC",
+              "file_candidates WHERE file_id = ? ORDER BY rank IS NULL, rank ASC, id ASC",
               id
             )
         })

@@ -107,4 +107,27 @@ defmodule MusicCleanup.Review.QueriesTest do
     exec("UPDATE files SET needs_review = 0, status = 'matched' WHERE id IN (?, ?)", [lo, null])
     assert Store.read(&Queries.next_review_file(&1)) == nil
   end
+
+  test "next_review_file skips a dismissed unidentifiable file" do
+    dismissed = review_file(1, nil, 0, "unidentifiable")
+    exec("UPDATE files SET review_notes = 'review:dismissed' WHERE id = ?", [dismissed])
+    assert Store.read(&Queries.next_review_file(&1)) == nil
+
+    open = review_file(2, nil, 0, "unidentifiable")
+    assert %{id: ^open} = Store.read(&Queries.next_review_file(&1, open))
+  end
+
+  test "next_review_file sorts nil-rank manual candidates after ranked ones" do
+    id = review_file(1, 0.4, 1, "matched")
+
+    for {rank, mbid} <- [{nil, "rec-manual"}, {2, "rec-b"}, {1, "rec-a"}] do
+      exec(
+        "INSERT INTO file_candidates (file_id, source, mbid_recording, title, rank, created_at) VALUES (?, 'acoustid', ?, 't', ?, datetime('now'))",
+        [id, mbid, rank]
+      )
+    end
+
+    assert %{candidates: [%{rank: 1}, %{rank: 2}, %{rank: nil, mbid_recording: "rec-manual"}]} =
+             Store.read(&Queries.next_review_file(&1))
+  end
 end

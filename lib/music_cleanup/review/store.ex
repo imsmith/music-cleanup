@@ -384,7 +384,7 @@ defmodule MusicCleanup.Review.Store do
     {:ok, paths} =
       Db.query(
         db,
-        "SELECT original_path FROM files WHERE needs_review = 1 OR status = 'unidentifiable'",
+        "SELECT original_path FROM files WHERE " <> MusicCleanup.Review.Queries.review_open_sql(),
         []
       )
 

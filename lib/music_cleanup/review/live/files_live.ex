@@ -118,8 +118,11 @@ defmodule MusicCleanup.Review.FilesLive do
     picked =
       case socket.assigns.results do
         [] ->
-          c = Enum.at(f.candidates, i)
-          c && Apply.from_candidate(c, f)
+          case Enum.at(f.candidates, i) do
+            nil -> nil
+            %{mbid_recording: nil} -> {:error, "candidate has no recording id"}
+            c -> Apply.from_candidate(c, f)
+          end
 
         rs ->
           r = Enum.at(rs, i)
@@ -134,6 +137,7 @@ defmodule MusicCleanup.Review.FilesLive do
     case picked do
       nil -> {:noreply, socket}
       {:ok, identity} -> {:noreply, apply_identity(socket, identity)}
+      {:error, r} when is_binary(r) -> {:noreply, put_flash(socket, :error, r)}
       {:error, r} -> {:noreply, put_flash(socket, :error, inspect(r))}
     end
   end
@@ -283,7 +287,9 @@ defmodule MusicCleanup.Review.FilesLive do
                 <kbd :if={i <= 9}>{i}</kbd>
                 {c.title} · {c.artist_credit} · {c.release_title} · {c.release_date}
                 <span>{c.score}</span>
-                <a href={mb(:recording, c.mbid_recording)} target="_blank">{c.mbid_recording}</a>
+                <a :if={c.mbid_recording} href={mb(:recording, c.mbid_recording)} target="_blank">
+                  {c.mbid_recording}
+                </a>
               </li>
             </ol>
             <form id="search-form" phx-change="search" phx-submit="search">
