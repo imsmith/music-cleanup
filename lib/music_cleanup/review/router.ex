@@ -18,4 +18,8 @@ defmodule MusicCleanup.Review.Router do
       live("/", MusicCleanup.Review.HomeLive)
     end
   end
+
+  scope "/" do
+    get("/audio/:id", MusicCleanup.Review.AudioController, :show)
+  end
 end
