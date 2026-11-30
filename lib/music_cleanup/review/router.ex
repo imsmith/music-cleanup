@@ -1,0 +1,21 @@
+defmodule MusicCleanup.Review.Router do
+  @moduledoc false
+  use Phoenix.Router
+  import Phoenix.LiveView.Router
+
+  pipeline :browser do
+    plug(:accepts, ["html"])
+    plug(:fetch_session)
+    plug(:fetch_live_flash)
+    plug(:put_root_layout, html: {MusicCleanup.Review.Layouts, :root})
+    plug(:protect_from_forgery)
+  end
+
+  scope "/" do
+    pipe_through(:browser)
+
+    live_session :review do
+      live("/", MusicCleanup.Review.HomeLive)
+    end
+  end
+end

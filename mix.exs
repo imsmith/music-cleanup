@@ -31,7 +31,11 @@ defmodule MusicCleanup.MixProject do
       {:postgrex, "~> 0.19"},
       {:req, "~> 0.5"},
       {:jason, "~> 1.4"},
-      {:exqlite, "~> 0.23"}
+      {:exqlite, "~> 0.23"},
+      {:phoenix, "~> 1.8"},
+      {:phoenix_live_view, "~> 1.2"},
+      {:phoenix_html, "~> 4.4"},
+      {:bandit, "~> 1.15"}
     ]
   end
 
@@ -46,7 +50,8 @@ defmodule MusicCleanup.MixProject do
       "music.identify": "run --no-halt -e 'MusicCleanup.CLI.identify()'",
       "music.dedup": "run --no-halt -e 'MusicCleanup.CLI.dedup()'",
       "music.tag": "run --no-halt -e 'MusicCleanup.CLI.tag()'",
-      "music.undo": "run --no-halt -e 'MusicCleanup.CLI.undo()'"
+      "music.undo": "run --no-halt -e 'MusicCleanup.CLI.undo()'",
+      "music.review": "run --no-halt -e 'MusicCleanup.CLI.review()'"
     ]
   end
 end

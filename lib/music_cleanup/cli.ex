@@ -282,6 +282,30 @@ defmodule MusicCleanup.CLI do
     Db.close(db)
   end
 
+  @doc "Start the local review web tool."
+  def review do
+    {:ok, config} = load_config()
+    port = get_in(config, [:review, :port]) || 4040
+    endpoint = MusicCleanup.Review.Endpoint
+    existing = Application.get_env(:music_cleanup, endpoint, [])
+
+    Application.put_env(
+      :music_cleanup,
+      endpoint,
+      Keyword.merge(existing,
+        server: true,
+        http: [ip: {127, 0, 0, 1}, port: port],
+        secret_key_base: Base.encode64(:crypto.strong_rand_bytes(48))
+      )
+    )
+
+    {:ok, _} =
+      MusicCleanup.Review.Supervisor.start_link(db_path: @db_path, port: port, config: config)
+
+    IO.puts("Review tool: http://127.0.0.1:#{port}/")
+    Process.sleep(:infinity)
+  end
+
   # --- Helpers ---
 
   defp load_config do
