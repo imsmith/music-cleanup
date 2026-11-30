@@ -94,4 +94,12 @@ defmodule MusicCleanup.Review.HomeLiveTest do
     {:ok, view, _} = live(conn, "/")
     assert render_hook(view, "undo", %{}) =~ "nothing_to_undo"
   end
+
+  test "undo of a tagged file's batch says to use mix music.undo", %{conn: conn} do
+    file(status: "tagged", tagged_at: "2026-01-01")
+    {:ok, [[id]]} = Store.read(&Db.query(&1, "SELECT id FROM files", []))
+    {:ok, _} = Store.label([{:update, "files", id, %{needs_review: 0}}])
+    {:ok, view, _} = live(conn, "/")
+    assert render_hook(view, "undo", %{}) =~ "already tagged; run mix music.undo first"
+  end
 end

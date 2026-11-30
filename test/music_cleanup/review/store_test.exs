@@ -67,7 +67,9 @@ defmodule MusicCleanup.Review.StoreTest do
     assert %{groups: {1, 1}, files: {2, 2}} = Store.counts(s)
   end
 
-  test "counts exclude a dismissed unidentifiable file from files and groups", %{store: s} do
+  test "counts exclude a dismissed file from remaining but keep its dir in the groups total", %{
+    store: s
+  } do
     insert_file(s, status: "unidentifiable", needs_review: 1, original_path: "/a/1.mp3")
 
     insert_file(s,
@@ -77,7 +79,7 @@ defmodule MusicCleanup.Review.StoreTest do
       original_path: "/c/1.mp3"
     )
 
-    assert %{groups: {1, 1}, files: {1, 2}} = Store.counts(s)
+    assert %{groups: {1, 2}, files: {1, 2}} = Store.counts(s)
   end
 
   test "label rolls back entirely when a later op fails", %{store: s} do
@@ -228,5 +230,13 @@ defmodule MusicCleanup.Review.StoreTest do
       )
 
     Enum.map(rows, &List.to_tuple/1)
+  end
+
+  test "undo_last refuses a duplicates confirm whose member file is tagged", %{store: s} do
+    {:ok, [[gid]]} = insert(s, "duplicate_groups", %{fingerprint: "fp", resolved: 0})
+    insert_file(s, status: "tagged", tagged_at: "2026-01-01", duplicate_group_id: gid)
+    {:ok, _} = Store.label(s, [{:update, "duplicate_groups", gid, %{resolved: 1}}])
+    assert {:error, :already_tagged} = Store.undo_last(s)
+    assert read_col(s, "duplicate_groups", gid, "resolved") == 1
   end
 end

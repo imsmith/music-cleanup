@@ -267,13 +267,17 @@ defmodule MusicCleanup.Review.Store do
     end
   end
 
+  # A Duplicates confirm logs only the group row, so its members are checked too.
   defp tagged?(db, batch) do
     {:ok, [[n]]} =
       Db.query(
         db,
         """
         SELECT COUNT(*) FROM files WHERE tagged_at IS NOT NULL
-        AND id IN (SELECT file_id FROM changelog WHERE batch_id = ?)
+        AND (id IN (SELECT file_id FROM changelog WHERE batch_id = ?1)
+          OR duplicate_group_id IN (
+            SELECT row_id FROM changelog
+            WHERE batch_id = ?1 AND table_name = 'duplicate_groups'))
         """,
         [batch]
       )
@@ -388,7 +392,15 @@ defmodule MusicCleanup.Review.Store do
         []
       )
 
+    {:ok, decided_paths} =
+      Db.query(db, "SELECT original_path FROM files WHERE review_notes LIKE 'review:%'", [])
+
     groups = paths |> Enum.uniq_by(fn [p] -> Path.dirname(p) end) |> length()
+
+    # A directory counts toward the total while any file in it is open or decided.
+    groups_total =
+      (paths ++ decided_paths) |> Enum.uniq_by(fn [p] -> Path.dirname(p) end) |> length()
+
     files = length(paths)
 
     decided = scalar(db, "SELECT COUNT(*) FROM files WHERE review_notes LIKE 'review:%'")
@@ -400,7 +412,7 @@ defmodule MusicCleanup.Review.Store do
       scalar(db, "SELECT COUNT(*) FROM artists WHERE status IN ('resolved', 'skipped')")
 
     %{
-      groups: {groups, groups},
+      groups: {groups, groups_total},
       files: {files, files + decided},
       artists: {artists, artists + artists_done},
       duplicates:

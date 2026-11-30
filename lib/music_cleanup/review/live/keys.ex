@@ -48,5 +48,6 @@ defmodule MusicCleanup.Review.Live.Keys do
 
   @doc "Flash text for a failed undo."
   @spec undo_error(term()) :: String.t()
+  def undo_error(:already_tagged), do: "Cannot undo: already tagged; run mix music.undo first"
   def undo_error(reason), do: "Cannot undo: #{inspect(reason)}"
 end

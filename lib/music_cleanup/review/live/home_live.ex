@@ -4,6 +4,7 @@ defmodule MusicCleanup.Review.HomeLive do
 
   alias MusicCleanup.Db
   alias MusicCleanup.Review.Store
+  alias MusicCleanup.Review.Live.Keys
 
   @queues [groups: "Groups", files: "Files", artists: "Artists", duplicates: "Duplicates"]
   @nav %{"1" => "/groups", "2" => "/files", "3" => "/artists", "4" => "/duplicates"}
@@ -29,7 +30,7 @@ defmodule MusicCleanup.Review.HomeLive do
   defp undo(socket) do
     case Store.undo_last() do
       {:ok, _batch} -> socket
-      {:error, reason} -> put_flash(socket, :error, "Cannot undo: #{reason}")
+      {:error, reason} -> put_flash(socket, :error, Keys.undo_error(reason))
     end
   end
 
