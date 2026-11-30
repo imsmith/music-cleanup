@@ -1,5 +1,6 @@
 (function () {
   var typing = function (t) {
+    if (t && t.tagName === "INPUT" && (t.type === "checkbox" || t.type === "radio")) return false;
     return t && ["INPUT", "TEXTAREA", "SELECT"].indexOf(t.tagName) !== -1;
   };
 

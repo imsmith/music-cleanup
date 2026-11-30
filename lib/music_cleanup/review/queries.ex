@@ -210,10 +210,11 @@ defmodule MusicCleanup.Review.Queries do
   @doc """
   Next source directory (`Path.dirname(original_path)`) with files in the
   review queue (see `review_open_sql/0`), largest open group first, then
-  `dir ASC`. After `after_dir` (whose open size is looked up even if it is now
-  zero) the first group sorting after it, wrapping to the first; nil when none.
+  `dir ASC`. `anchor` is `{dir, size}` as the group was shown (a partial apply
+  must not move the cursor); returns the first group sorting after it,
+  wrapping to the first; nil when none.
   """
-  def next_group(db, after_dir \\ nil) do
+  def next_group(db, anchor \\ nil) do
     groups = open_groups(db)
 
     sorted =
@@ -221,8 +222,14 @@ defmodule MusicCleanup.Review.Queries do
       |> Enum.map(fn {dir, fs} -> {length(fs), dir} end)
       |> Enum.sort_by(fn {n, dir} -> {-n, dir} end)
 
-    size = length(Map.get(groups, after_dir, []))
-    after_rows = Enum.filter(sorted, fn {n, d} -> n < size or (n == size and d > after_dir) end)
+    after_rows =
+      case anchor do
+        {after_dir, size} ->
+          Enum.filter(sorted, fn {n, d} -> n < size or (n == size and d > after_dir) end)
+
+        nil ->
+          []
+      end
 
     case after_rows ++ sorted do
       [{_, dir} | _] -> group(dir, groups[dir])

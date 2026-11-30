@@ -160,8 +160,8 @@ defmodule MusicCleanup.Review.QueriesTest do
              year: [{1973, 4}]
            }
 
-    assert %{dir: "/a", files: [%{id: ^b}]} = Store.read(&Queries.next_group(&1, "/z"))
-    assert %{dir: "/z"} = Store.read(&Queries.next_group(&1, "/a"))
+    assert %{dir: "/a", files: [%{id: ^b}]} = Store.read(&Queries.next_group(&1, {"/z", 4}))
+    assert %{dir: "/z"} = Store.read(&Queries.next_group(&1, {"/a", 1}))
   end
 
   test "next_group skips dirs whose files are all decided; nil when empty" do
@@ -170,7 +170,21 @@ defmodule MusicCleanup.Review.QueriesTest do
     assert Store.read(&Queries.next_group(&1)) == nil
 
     dir_file("/open/1.mp3", 1, "X")
-    assert %{dir: "/open"} = Store.read(&Queries.next_group(&1, "/done"))
-    assert %{dir: "/open"} = Store.read(&Queries.next_group(&1, "/open"))
+    assert %{dir: "/open"} = Store.read(&Queries.next_group(&1, {"/done", 2}))
+    assert %{dir: "/open"} = Store.read(&Queries.next_group(&1, {"/open", 1}))
+  end
+
+  test "next_group anchors by the size the group had when shown, not after a partial apply" do
+    # "/0" (size 5) sorts first, so a lost anchor (wrap) would return it, not "/b".
+    for {dir, n} <- [{"/0", 5}, {"/a", 4}, {"/b", 3}, {"/c", 2}, {"/d", 1}],
+        i <- 1..n,
+        do: dir_file("#{dir}/#{i}.mp3", i, "X")
+
+    exec(
+      "UPDATE files SET needs_review = 0, review_notes = 'review:group' WHERE original_path IN ('/a/1.mp3', '/a/2.mp3', '/a/3.mp3')",
+      []
+    )
+
+    assert %{dir: "/b"} = Store.read(&Queries.next_group(&1, {"/a", 4}))
   end
 end

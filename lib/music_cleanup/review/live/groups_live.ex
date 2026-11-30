@@ -82,7 +82,7 @@ defmodule MusicCleanup.Review.GroupsLive do
     case key do
       "Enter" -> {:noreply, apply_group(socket)}
       "u" -> {:noreply, dismiss(socket)}
-      "n" -> {:noreply, load_group(socket, g.dir)}
+      "n" -> {:noreply, load_group(socket, cursor(g))}
       _ -> {:noreply, socket}
     end
   end
@@ -192,7 +192,7 @@ defmodule MusicCleanup.Review.GroupsLive do
   # A decision: one batch, then advance.
   defp decide(%{assigns: %{group: g}} = socket, ops) do
     case Store.label(ops) do
-      {:ok, _} -> socket |> assign(last_dir: g.dir) |> clear_flash() |> load_group(g.dir)
+      {:ok, _} -> socket |> assign(last_dir: g.dir) |> clear_flash() |> load_group(cursor(g))
       {:error, reason} -> put_flash(socket, :error, inspect(reason))
     end
   end
@@ -200,11 +200,12 @@ defmodule MusicCleanup.Review.GroupsLive do
   defp undo(socket) do
     case Store.undo_last() do
       {:ok, _} ->
-        dir = socket.assigns.last_dir
+        g = socket.assigns.group
+        dir = socket.assigns.last_dir || (g && g.dir)
 
         case dir && Store.read(&Queries.load_dir(&1, dir)) do
           %{} = g -> show(socket, g)
-          _ -> load_group(socket, socket.assigns.group && socket.assigns.group.dir)
+          _ -> load_group(socket, nil)
         end
 
       {:error, reason} ->
@@ -212,8 +213,11 @@ defmodule MusicCleanup.Review.GroupsLive do
     end
   end
 
-  defp load_group(socket, after_dir),
-    do: show(socket, Store.read(&Queries.next_group(&1, after_dir)))
+  # The cursor is the group as shown, so a partial apply does not move it.
+  defp cursor(g), do: {g.dir, length(g.files)}
+
+  defp load_group(socket, anchor),
+    do: show(socket, Store.read(&Queries.next_group(&1, anchor)))
 
   defp show(socket, group) do
     socket =
