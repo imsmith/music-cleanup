@@ -14,6 +14,7 @@ defmodule MusicCleanup.Matcher do
   @query_refresh """
   SELECT id, fingerprint, fingerprint_duration, raw_track_num, raw_disc_num FROM files
   WHERE status IN ('fingerprinted', 'matched')
+    AND (review_notes IS NULL OR review_notes NOT LIKE 'review:%')
   """
 
   @default_threshold 0.7

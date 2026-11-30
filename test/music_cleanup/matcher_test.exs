@@ -231,4 +231,14 @@ defmodule MusicCleanup.MatcherTest do
     {:ok, [[10]]} = Db.query(db, "SELECT count(*) FROM file_candidates")
     {:ok, [[2]]} = Db.query(db, "SELECT count(*) FROM album_memberships")
   end
+
+  test "identify --refresh skips human-reviewed files", %{db: db} do
+    Db.execute(db, """
+    INSERT INTO files (path, original_path, format, fingerprint, fingerprint_duration, status, clean_title, review_notes)
+    VALUES ('/music/kept.flac', '/music/kept.flac', 'flac', 'known-fingerprint', 382, 'matched', 'Kept', 'review:accept')
+    """)
+
+    assert {:ok, 0} = Matcher.identify(db, refresh: true)
+    {:ok, [["Kept"]]} = Db.query(db, "SELECT clean_title FROM files")
+  end
 end
