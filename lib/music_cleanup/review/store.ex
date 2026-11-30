@@ -7,9 +7,8 @@ defmodule MusicCleanup.Review.Store do
   to replay it backwards (`review` = column update, `review_insert` = new row,
   `review_delete` = one row per non-NULL column of a removed row).
 
-  Undo is a stack: each `undo` batch reverts the newest review batch not yet
-  reverted, so "already undone" is recovered by pairing undo batches with
-  review batches newest-first; no extra schema is needed.
+  Undo reverts the newest review batch not yet cancelled by a Store undo
+  batch (see `undo_target/1`).
 
   Table and column names are checked against the schema read at startup
   before being interpolated into SQL.
@@ -244,27 +243,27 @@ defmodule MusicCleanup.Review.Store do
 
   # --- undo -------------------------------------------------------------
 
-  # ponytail: scans every review/undo batch per call; add an undone marker column if the log grows large
+  # Every Store undo batch carries one marker row (table_name = 'changelog',
+  # old_value = the batch it cancelled). CLI Undoer 'undo' rows have no marker
+  # and so never count as cancelling a review batch.
   defp undo_target(db) do
     {:ok, rows} =
       Db.query(
         db,
         """
-        SELECT batch_id, MAX(action = 'undo') FROM changelog
-        WHERE action IN ('review', 'review_insert', 'review_delete', 'undo')
-        GROUP BY batch_id ORDER BY MAX(id) DESC
+        SELECT batch_id FROM changelog
+        WHERE action IN ('review', 'review_insert', 'review_delete')
+          AND batch_id NOT IN (
+            SELECT old_value FROM changelog
+            WHERE action = 'undo' AND table_name = 'changelog' AND old_value IS NOT NULL)
+        GROUP BY batch_id ORDER BY MAX(id) DESC LIMIT 1
         """,
         []
       )
 
-    Enum.reduce_while(rows, 0, fn
-      [_, 1], pending -> {:cont, pending + 1}
-      [batch, 0], 0 -> {:halt, batch}
-      [_, 0], pending -> {:cont, pending - 1}
-    end)
-    |> case do
-      batch when is_binary(batch) -> batch
-      _ -> nil
+    case rows do
+      [[batch]] -> batch
+      [] -> nil
     end
   end
 
@@ -288,9 +287,12 @@ defmodule MusicCleanup.Review.Store do
     transaction(
       state.db,
       fn ->
-        if tagged?(state.db, batch),
-          do: {:error, :already_tagged},
-          else: replay(state, batch, undo_id)
+        if tagged?(state.db, batch) do
+          {:error, :already_tagged}
+        else
+          with :ok <- replay(state, batch, undo_id),
+               do: log(state.db, undo_id, "undo", nil, "changelog", nil, "batch_id", batch, nil)
+        end
       end,
       undo_id
     )
@@ -301,7 +303,7 @@ defmodule MusicCleanup.Review.Store do
       Db.query(
         state.db,
         """
-        SELECT file_id, action, field, old_value, new_value,
+        SELECT id, file_id, action, field, old_value, new_value,
                COALESCE(table_name, 'files'), COALESCE(row_id, file_id)
         FROM changelog WHERE batch_id = ? ORDER BY id DESC
         """,
@@ -310,44 +312,69 @@ defmodule MusicCleanup.Review.Store do
 
     # A deleted row's columns are consecutive and must be re-inserted together.
     rows
-    |> Enum.chunk_by(fn [_, action, _, _, _, table, row_id] = row ->
-      if action == "review_delete", do: {table, row_id}, else: row
+    |> Enum.chunk_by(fn [id, _, action, _, _, _, table, row_id] ->
+      if action == "review_delete", do: {table, row_id}, else: id
     end)
     |> each_ok(fn chunk ->
       with :ok <- revert(state, chunk) do
-        each_ok(chunk, fn [file_id, _, field, old_v, new_v, table, row_id] ->
+        each_ok(chunk, fn [_, file_id, _, field, old_v, new_v, table, row_id] ->
           log(state.db, undo_id, "undo", file_id, table, row_id, field, new_v, old_v)
         end)
       end
     end)
   end
 
-  defp revert(state, [[_, "review", field, old_v, _, table, row_id]]) do
-    with {:ok, cols} <- columns(state, table) do
-      update_row(state.db, table, row_id, %{field => restore(cols, field, old_v)})
+  defp revert(state, [[_, _, "review", field, old_v, _, table, row_id]]) do
+    with {:ok, cols} <- columns(state, table),
+         {:ok, value} <- restore(cols, table, field, old_v),
+         :ok <- update_row(state.db, table, row_id, %{field => value}) do
+      touched(state.db, table, row_id)
     end
   end
 
-  defp revert(state, [[_, "review_insert", _, _, _, table, row_id]]),
-    do: Db.execute(state.db, "DELETE FROM #{table} WHERE id = ?", [row_id])
-
-  defp revert(state, [[_, "review_delete", _, _, _, table, _] | _] = chunk) do
-    with {:ok, cols} <- columns(state, table) do
-      insert_row(
-        state.db,
-        table,
-        Map.new(chunk, fn [_, _, field, old_v | _] -> {field, restore(cols, field, old_v)} end)
-      )
+  defp revert(state, [[_, _, "review_insert", _, _, _, table, row_id]]) do
+    with :ok <- Db.execute(state.db, "DELETE FROM #{table} WHERE id = ?", [row_id]) do
+      touched(state.db, table, row_id)
     end
   end
 
-  defp restore(_cols, _field, nil), do: nil
+  defp revert(state, [[_, _, "review_delete", _, _, _, table, _] | _] = chunk) do
+    with {:ok, cols} <- columns(state, table),
+         {:ok, attrs} <- restore_row(cols, table, chunk) do
+      insert_row(state.db, table, attrs)
+    end
+  end
 
-  defp restore(cols, field, value) do
-    case List.keyfind(cols, field, 0) do
-      {_, type} when type in ["INTEGER", "BOOLEAN"] -> String.to_integer(value)
-      {_, "REAL"} -> value |> Float.parse() |> elem(0)
-      _ -> value
+  defp restore_row(cols, table, chunk) do
+    Enum.reduce_while(chunk, {:ok, %{}}, fn [_, _, _, field, old_v | _], {:ok, acc} ->
+      case restore(cols, table, field, old_v) do
+        {:ok, v} -> {:cont, {:ok, Map.put(acc, field, v)}}
+        err -> {:halt, err}
+      end
+    end)
+  end
+
+  defp touched(db, table, row_id) do
+    case Exqlite.Sqlite3.changes(db) do
+      {:ok, 0} -> {:error, {:row_missing, table, row_id}}
+      {:ok, _} -> :ok
+      err -> err
+    end
+  end
+
+  defp restore(_cols, _table, _field, nil), do: {:ok, nil}
+
+  defp restore(cols, table, field, value) do
+    parsed =
+      case List.keyfind(cols, field, 0) do
+        {_, type} when type in ["INTEGER", "BOOLEAN"] -> Integer.parse(value)
+        {_, "REAL"} -> Float.parse(value)
+        _ -> {value, ""}
+      end
+
+    case parsed do
+      {v, ""} -> {:ok, v}
+      _ -> {:error, {:bad_value, table, field, value}}
     end
   end
 

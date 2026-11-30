@@ -101,6 +101,63 @@ defmodule MusicCleanup.Review.StoreTest do
     assert_receive {:review_changed, %{files: {0, 0}}}
   end
 
+  test "undo_last ignores CLI Undoer undo batches", %{store: s} do
+    file_id = insert_file(s, needs_review: 1)
+    {:ok, _} = Store.label(s, [{:update, "files", file_id, %{needs_review: 0}}])
+    cli_undo(s)
+    {:ok, _} = Store.undo_last(s)
+    assert read_col(s, "files", file_id, "needs_review") == 1
+  end
+
+  test "undo_last after a Store undo and a CLI undo reverts the older live batch", %{store: s} do
+    file_id = insert_file(s, clean_year: 1970)
+    {:ok, _} = Store.label(s, [{:update, "files", file_id, %{clean_year: 1971}}])
+    {:ok, _} = Store.label(s, [{:update, "files", file_id, %{clean_album: "R2"}}])
+    {:ok, _} = Store.undo_last(s)
+    {:ok, _} = Store.label(s, [{:update, "files", file_id, %{clean_album: "R3"}}])
+    cli_undo(s)
+    {:ok, _} = Store.undo_last(s)
+    # R3 reverted, R1 still applied
+    assert read_col(s, "files", file_id, "clean_album") == nil
+    assert read_col(s, "files", file_id, "clean_year") == 1971
+    {:ok, _} = Store.undo_last(s)
+    assert read_col(s, "files", file_id, "clean_year") == 1970
+    assert {:error, :nothing_to_undo} = Store.undo_last(s)
+  end
+
+  test "undo_last handles the same update twice in one batch", %{store: s} do
+    # Already 0, so both changelog rows are identical: (needs_review, "0", "0").
+    file_id = insert_file(s, needs_review: 0)
+    op = {:update, "files", file_id, %{needs_review: 0}}
+    {:ok, _} = Store.label(s, [op, op])
+    assert {:ok, _} = Store.undo_last(s)
+    assert read_col(s, "files", file_id, "needs_review") == 0
+  end
+
+  test "undo_last rolls back when a reverted row is gone or a value is corrupt", %{store: s} do
+    file_id = insert_file(s, needs_review: 1)
+    m = insert_membership(s, file_id, "The Wall")
+    {:ok, _} = Store.label(s, [{:update, "album_memberships", m, %{album_name: "Animals"}}])
+    exec(s, "DELETE FROM album_memberships WHERE id = ?", [m])
+    assert {:error, {:row_missing, "album_memberships", ^m}} = Store.undo_last(s)
+
+    {:ok, batch} = Store.label(s, [{:update, "files", file_id, %{needs_review: 0}}])
+    exec(s, "UPDATE changelog SET old_value = 'x' WHERE batch_id = ?", [batch])
+    assert {:error, {:bad_value, "files", "needs_review", "x"}} = Store.undo_last(s)
+    assert read_col(s, "files", file_id, "needs_review") == 0
+  end
+
+  # Mirrors lib/music_cleanup/undoer.ex: action 'undo', no table_name.
+  defp cli_undo(s) do
+    exec(
+      s,
+      "INSERT INTO changelog (batch_id, action, field, timestamp) VALUES ('cli', 'undo', 'tag', datetime('now'))",
+      []
+    )
+  end
+
+  defp exec(s, sql, params), do: :ok = Store.read(s, &Db.execute(&1, sql, params))
+
   defp insert_file(s, attrs) do
     attrs =
       Map.merge(
