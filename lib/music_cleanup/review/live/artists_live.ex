@@ -54,12 +54,14 @@ defmodule MusicCleanup.Review.ArtistsLive do
         {:noreply, socket}
 
       m ->
+        existing = Enum.find(a.candidates, &(&1.mbid_artist == m))
+
         e = %{
           mbid: m,
           name: a.normalized_name,
           score: nil,
           disambiguation: "manual",
-          cand_id: nil
+          cand_id: existing && existing.id
         }
 
         {:noreply, pick(socket, e)}

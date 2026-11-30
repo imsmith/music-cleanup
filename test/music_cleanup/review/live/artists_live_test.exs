@@ -116,11 +116,16 @@ defmodule MusicCleanup.Review.ArtistsLiveTest do
     id = artist("ghost", "unresolvable", [])
     {:ok, view, _} = live(conn, "/artists")
 
-    view |> form("form[phx-change=search]", %{"q" => "Bo"}) |> render_change()
-    refute has_element?(view, "#search-results li")
-
     view |> form("form[phx-change=search]", %{"q" => "Boston"}) |> render_change()
+
+    send(
+      view.pid,
+      {:search_result, :artist, "Other",
+       {:ok, [%{mbid: "x", name: "Stale", disambiguation: nil, score: 1}]}}
+    )
+
     eventually(fn -> render(view) =~ "American rock band" end)
+    refute render(view) =~ "Stale"
     assert has_element?(view, "#search-results li", "soundtrack")
 
     render_hook(view, "key", %{"key" => "1"})
@@ -129,5 +134,46 @@ defmodule MusicCleanup.Review.ArtistsLiveTest do
              q("SELECT mbid_artist, canonical_name, status FROM artists WHERE id = #{id}")
 
     assert [[@mbid1, 1]] = q("SELECT mbid_artist, selected FROM artist_candidates")
+  end
+
+  test "search error flashes the reason", %{conn: conn} do
+    artist("ghost", "unresolvable", [])
+    {:ok, view, _} = live(conn, "/artists")
+    view |> form("form[phx-change=search]", %{"q" => "Boston"}) |> render_change()
+    send(view.pid, {:search_result, :artist, "Boston", {:error, :timeout}})
+    eventually(fn -> render(view) =~ ":timeout" end)
+  end
+
+  test "m shows the manual form", %{conn: conn} do
+    boston()
+    {:ok, view, _} = live(conn, "/artists")
+    refute has_element?(view, "form[phx-submit=manual]")
+    render_hook(view, "key", %{"key" => "m"})
+    assert has_element?(view, "form[phx-submit=manual]")
+  end
+
+  test "n advances to the next artist", %{conn: conn} do
+    boston()
+    artist("zed", "pending", [])
+    {:ok, view, _} = live(conn, "/artists")
+    assert has_element?(view, "h2", "boston")
+    render_hook(view, "key", %{"key" => "n"})
+    assert has_element?(view, "h2", "zed")
+  end
+
+  test "Escape goes home", %{conn: conn} do
+    boston()
+    {:ok, view, _} = live(conn, "/artists")
+    render_hook(view, "key", %{"key" => "Escape"})
+    assert_redirect(view, "/")
+  end
+
+  test "manual mbid equal to an existing candidate reuses it", %{conn: conn} do
+    boston()
+    {:ok, view, _} = live(conn, "/artists")
+    render_hook(view, "key", %{"key" => "m"})
+    view |> form("form[phx-submit=manual]", %{"mbid" => @mbid2}) |> render_submit()
+    assert [[2]] = q("SELECT COUNT(*) FROM artist_candidates")
+    assert [[@mbid2]] = q("SELECT mbid_artist FROM artist_candidates WHERE selected = 1")
   end
 end
