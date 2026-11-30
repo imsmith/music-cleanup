@@ -5,26 +5,39 @@ defmodule MusicCleanup.Review.Queries do
   @file_cols ~w(id path format bitrate sample_rate duration_ms size_bytes is_primary)a
 
   @doc """
-  First unresolved duplicate group (largest `file_count` first), or the one after
-  `after_id` in that order (wrapping to the first). `nil` when none remain.
+  First unresolved duplicate group (largest `file_count` first), or the first
+  unresolved one sorting after `after_id` (even if that group is now resolved),
+  wrapping to the first. `nil` when none remain.
   """
   def next_duplicate_group(db, after_id \\ nil) do
-    {:ok, rows} =
-      Db.query(
-        db,
-        "SELECT id FROM duplicate_groups WHERE resolved = 0 ORDER BY file_count DESC, id ASC",
-        []
-      )
+    order = "ORDER BY file_count DESC, id ASC LIMIT 1"
 
-    case List.flatten(rows) do
-      [] ->
-        nil
+    {:ok, anchor} =
+      Db.query(db, "SELECT file_count FROM duplicate_groups WHERE id = ?", [after_id])
 
-      [first | _] = ids ->
-        case Enum.drop_while(ids, &(&1 != after_id)) do
-          [_, next | _] -> load_group(db, next)
-          _ -> load_group(db, first)
-        end
+    after_rows =
+      case anchor do
+        [[fc]] ->
+          {:ok, rows} =
+            Db.query(
+              db,
+              "SELECT id FROM duplicate_groups WHERE resolved = 0 AND (file_count < ?1 OR (file_count = ?1 AND id > ?2)) " <>
+                order,
+              [fc, after_id]
+            )
+
+          rows
+
+        _ ->
+          []
+      end
+
+    {:ok, first} =
+      Db.query(db, "SELECT id FROM duplicate_groups WHERE resolved = 0 " <> order, [])
+
+    case after_rows ++ first do
+      [[id] | _] -> load_group(db, id)
+      [] -> nil
     end
   end
 

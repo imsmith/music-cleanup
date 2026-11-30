@@ -43,7 +43,7 @@ defmodule MusicCleanup.Review.DuplicatesLive do
     case Enum.at(g.files, String.to_integer(k) - 1) do
       nil -> {:noreply, socket}
       %{id: id} when id == g.primary_file_id -> {:noreply, apply_ops(socket, [confirm_op(g)])}
-      file -> {:noreply, apply_ops(socket, choose_ops(g, file.id))}
+      file -> {:noreply, choose(socket, g, file.id)}
     end
   end
 
@@ -51,16 +51,21 @@ defmodule MusicCleanup.Review.DuplicatesLive do
 
   defp confirm_op(g), do: {:update, "duplicate_groups", g.id, %{resolved: 1}}
 
-  defp choose_ops(g, new_id) do
+  defp choose(socket, g, new_id) do
     others = for f <- g.files, f.id != new_id, do: f.id
-    {:ok, rows} = Store.read(&{:ok, Deduplicator.memberships_to_merge(&1, new_id, others)})
 
-    [
-      {:update, "files", g.primary_file_id, %{is_primary: 0}},
-      {:update, "files", new_id, %{is_primary: 1}},
-      {:update, "duplicate_groups", g.id, %{primary_file_id: new_id, resolved: 1}}
-      | Enum.map(rows, &{:insert, "album_memberships", &1})
-    ]
+    case Store.read(&{:ok, Deduplicator.memberships_to_merge(&1, new_id, others)}) do
+      {:ok, rows} ->
+        apply_ops(socket, [
+          {:update, "files", g.primary_file_id, %{is_primary: 0}},
+          {:update, "files", new_id, %{is_primary: 1}},
+          {:update, "duplicate_groups", g.id, %{primary_file_id: new_id, resolved: 1}}
+          | Enum.map(rows, &{:insert, "album_memberships", &1})
+        ])
+
+      {:error, reason} ->
+        put_flash(socket, :error, inspect(reason))
+    end
   end
 
   defp apply_ops(%{assigns: %{group: g}} = socket, ops) do
