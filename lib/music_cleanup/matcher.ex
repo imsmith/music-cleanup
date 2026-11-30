@@ -199,9 +199,11 @@ defmodule MusicCleanup.Matcher do
     end)
   end
 
-  defp extract_year(nil), do: nil
+  @doc "Leading year of an ISO-ish date string (`\"1979-11-30\"` -> 1979), or nil."
+  @spec extract_year(String.t() | nil) :: integer() | nil
+  def extract_year(nil), do: nil
 
-  defp extract_year(date) when is_binary(date) do
+  def extract_year(date) when is_binary(date) do
     case String.split(date, "-") do
       [year | _] ->
         case Integer.parse(year) do

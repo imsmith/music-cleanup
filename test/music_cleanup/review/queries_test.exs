@@ -46,4 +46,65 @@ defmodule MusicCleanup.Review.QueriesTest do
     assert %{id: ^c, file_count: 0} = Store.read(&Queries.next_artist(&1, a))
     assert %{id: ^b} = Store.read(&Queries.next_artist(&1, c))
   end
+
+  defp review_file(n, confidence, needs_review, status) do
+    exec(
+      "INSERT INTO files (path, original_path, format, raw_title, raw_track_num, clean_title, confidence, needs_review, status) VALUES (?, ?, 'mp3', ?, 3, ?, ?, ?, ?)",
+      ["/m/#{n}", "/m/#{n}", "raw #{n}", "clean #{n}", confidence, needs_review, status]
+    )
+
+    [[id]] = q("SELECT MAX(id) FROM files")
+    id
+  end
+
+  test "next_review_file orders confidence ASC NULLS LAST, anchors by position, wraps" do
+    null = review_file(1, nil, 0, "unidentifiable")
+    hi = review_file(2, 0.9, 1, "matched")
+    _done = review_file(3, 0.5, 0, "matched")
+    lo = review_file(4, 0.4, 1, "matched")
+
+    exec(
+      "INSERT INTO album_memberships (file_id, album_artist, album_name, album_year, is_original, needs_review, review_reason, source) VALUES (?, 'Pink Floyd', 'The Wall', 1979, 1, 1, 'low', 'musicbrainz')",
+      [lo]
+    )
+
+    for {rank, mbid} <- [{2, "rec-b"}, {1, "rec-a"}] do
+      exec(
+        "INSERT INTO file_candidates (file_id, source, mbid_recording, title, score, rank, created_at) VALUES (?, 'acoustid', ?, 't', 0.5, ?, datetime('now'))",
+        [lo, mbid, rank]
+      )
+    end
+
+    assert %{
+             id: ^lo,
+             path: "/m/4",
+             confidence: 0.4,
+             raw: %{title: "raw 4", track_num: 3},
+             clean: %{title: "clean 4"},
+             mbids: %{recording: nil, release: nil, release_group: nil},
+             memberships: [
+               %{
+                 album_name: "The Wall",
+                 album_year: 1979,
+                 is_original: 1,
+                 needs_review: 1,
+                 review_reason: "low"
+               }
+             ],
+             candidates: [
+               %{rank: 1, mbid_recording: "rec-a"},
+               %{rank: 2, mbid_recording: "rec-b"}
+             ]
+           } = Store.read(&Queries.next_review_file(&1))
+
+    assert %{id: ^hi} = Store.read(&Queries.next_review_file(&1, lo))
+    assert %{id: ^null} = Store.read(&Queries.next_review_file(&1, hi))
+    assert %{id: ^lo} = Store.read(&Queries.next_review_file(&1, null))
+
+    exec("UPDATE files SET needs_review = 0 WHERE id = ?", [hi])
+    assert %{id: ^null} = Store.read(&Queries.next_review_file(&1, hi))
+
+    exec("UPDATE files SET needs_review = 0, status = 'matched' WHERE id IN (?, ?)", [lo, null])
+    assert Store.read(&Queries.next_review_file(&1)) == nil
+  end
 end

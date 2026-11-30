@@ -18,6 +18,7 @@ defmodule MusicCleanup.Review.Router do
       live("/", MusicCleanup.Review.HomeLive)
       live("/duplicates", MusicCleanup.Review.DuplicatesLive)
       live("/artists", MusicCleanup.Review.ArtistsLive)
+      live("/files", MusicCleanup.Review.FilesLive)
     end
   end
 

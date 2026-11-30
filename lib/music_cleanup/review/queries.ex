@@ -165,4 +165,86 @@ defmodule MusicCleanup.Review.Queries do
         nil
     end
   end
+
+  @review_open "(needs_review = 1 OR status = 'unidentifiable')"
+
+  @doc """
+  Next file needing review (`needs_review = 1` or `unidentifiable`) in
+  `confidence ASC NULLS LAST, id ASC` order after `after_id` (even if that file
+  no longer needs review), wrapping to the first. `nil` when none remain.
+  """
+  def next_review_file(db, after_id \\ nil) do
+    {:ok, rows} =
+      Db.query(
+        db,
+        """
+        WITH o AS (
+          SELECT id, #{@review_open} AS open,
+            ROW_NUMBER() OVER (ORDER BY confidence IS NULL, confidence ASC, id ASC) AS pos
+          FROM files)
+        SELECT id FROM o WHERE open
+        ORDER BY pos <= COALESCE((SELECT pos FROM o WHERE id = ?1), 0), pos
+        LIMIT 1
+        """,
+        [after_id]
+      )
+
+    case rows do
+      [[id]] -> load_review_file(db, id)
+      [] -> nil
+    end
+  end
+
+  @raw ~w(artist album_artist album title track_num disc_num year genre)a
+  @clean ~w(artist album_artist album title track_num disc_num year date)a
+  @top ~w(id path format duration_ms bitrate confidence status review_notes)a
+  @mbids ~w(recording release release_group)a
+
+  @doc "File by id shaped for the Files screen (see `next_review_file/2`), or nil."
+  def load_review_file(db, id) do
+    cols =
+      Enum.map(@top, &to_string/1) ++
+        Enum.map(@raw, &"raw_#{&1}") ++
+        Enum.map(@clean, &"clean_#{&1}") ++ Enum.map(@mbids, &"mbid_#{&1}")
+
+    {:ok, rows} = Db.query(db, "SELECT #{Enum.join(cols, ", ")} FROM files WHERE id = ?", [id])
+
+    case rows do
+      [row] ->
+        {top, row} = Enum.split(row, length(@top))
+        {raw, row} = Enum.split(row, length(@raw))
+        {clean, mbids} = Enum.split(row, length(@clean))
+
+        @top
+        |> Enum.zip(top)
+        |> Map.new()
+        |> Map.merge(%{
+          raw: Map.new(Enum.zip(@raw, raw)),
+          clean: Map.new(Enum.zip(@clean, clean)),
+          mbids: Map.new(Enum.zip(@mbids, mbids)),
+          memberships:
+            rows(
+              db,
+              ~w(id album_name album_year is_original needs_review review_reason)a,
+              "album_memberships WHERE file_id = ? ORDER BY id",
+              id
+            ),
+          candidates:
+            rows(
+              db,
+              ~w(id rank source title artist_credit release_title release_date score mbid_recording selected)a,
+              "file_candidates WHERE file_id = ? ORDER BY rank ASC, id ASC",
+              id
+            )
+        })
+
+      [] ->
+        nil
+    end
+  end
+
+  defp rows(db, cols, from, id) do
+    {:ok, rows} = Db.query(db, "SELECT #{Enum.join(cols, ", ")} FROM #{from}", [id])
+    Enum.map(rows, &(cols |> Enum.zip(&1) |> Map.new()))
+  end
 end
